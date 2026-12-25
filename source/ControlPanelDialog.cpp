@@ -5,6 +5,8 @@
 #include "core/DocumentViewport.h"
 #include "viewport/CanvasChoice.h"
 #include "viewport/tools/PenController.h"  // input smoothing
+#include "platform/TabletApi.h"
+#include "ui/widgets/PressureCurveWidget.h"
 
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -43,6 +45,7 @@
 #include <QSet>
 #include <QColor>
 #include <algorithm>
+#include <cmath>
 
 #ifdef Q_OS_HARMONY
 #include "harmony/HarmonyEnvironment.h"
@@ -173,6 +176,7 @@ ControlPanelDialog::ControlPanelDialog(MainWindow *mainWindow, QWidget *parent)
     createBackgroundTab();  // Background settings (first tab for importance)
     createToolsTab();       // Stroke tool settings
     createSmoothingTab();   // Pen smoothing (stroke stabilizer)
+    createPressureTab();    // Pen pressure (curve, calibration, tablet interface)
     createShortcutsTab();   // Phase 5.1: Keyboard shortcuts tab
 
     createThemeTab();
@@ -422,6 +426,7 @@ void ControlPanelDialog::applyChanges()
 
     // Apply pen smoothing settings
     applySmoothingSettings();
+    applyPressureSettings();
 
     // Apply language settings
     settings.setValue("useSystemLanguage", useSystemLanguageCheckbox->isChecked());
@@ -1500,9 +1505,255 @@ void ControlPanelDialog::applySmoothingSettings()
     s.stylus.preprocessor =
         static_cast<StrokeStabilizer::Preprocessor>(stylusPreprocessorCombo->currentData().toInt());
     s.inferPointerPressure = inferPointerPressureCheck->isChecked();
+    s.stylusPressure = pressureCurveWidget ? pressureFromControls()
+                                           : PenController::inputSmoothing().stylusPressure;
 
     PenController::setInputSmoothing(s);
     PenController::saveInputSmoothing(s);
+}
+
+// ============================================================================
+// Pen Pressure Tab (response curve ported from ProCraft, tablet interface)
+// ============================================================================
+
+namespace {
+enum PressurePreset { PresetLinear = 0, PresetFirm = 1, PresetSoft = 2, PresetCustom = 3 };
+
+bool samePoints(const std::vector<StrokePressure::CurvePoint>& a,
+                const std::vector<StrokePressure::CurvePoint>& b)
+{
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (std::abs(a[i].x - b[i].x) > 1e-4 || std::abs(a[i].y - b[i].y) > 1e-4) {
+            return false;
+        }
+    }
+    return true;
+}
+}  // namespace
+
+void ControlPanelDialog::createPressureTab()
+{
+    using StrokePressure::PressureCurve;
+
+    QWidget *page = new QWidget();
+    QVBoxLayout *layout = new QVBoxLayout(page);
+
+    QLabel *intro = new QLabel(
+        tr("How hard you press decides how wide the Pen draws. Bend the curve, calibrate it "
+           "to your hand, and try it on the test pad below before you apply."),
+        page);
+    intro->setWordWrap(true);
+    layout->addWidget(intro);
+
+    auto addHint = [](QBoxLayout *box, QWidget *parent, const QString &text) {
+        QLabel *hint = new QLabel(text, parent);
+        hint->setWordWrap(true);
+        hint->setStyleSheet("color: gray; font-size: 11px;");
+        box->addWidget(hint);
+        return hint;
+    };
+
+    // --- Tablet interface (Windows) ---
+    if (TabletApi::canChooseWinTab()) {
+        QGroupBox *apiGroup = new QGroupBox(tr("Tablet interface"), page);
+        QVBoxLayout *apiBox = new QVBoxLayout(apiGroup);
+        QFormLayout *apiForm = new QFormLayout();
+        tabletApiCombo = new QComboBox(apiGroup);
+        tabletApiCombo->addItem(tr("Windows Ink (default)"), false);
+        tabletApiCombo->addItem(tr("WinTab (tablet driver)"), true);
+        tabletApiCombo->setCurrentIndex(TabletApi::isWinTabEnabled() ? 1 : 0);
+        apiForm->addRow(tr("Read the pen through:"), tabletApiCombo);
+        apiBox->addLayout(apiForm);
+        addHint(apiBox, apiGroup,
+                tr("Wacom, Huion, GAOMON, XP-Pen and most other tablets work with both. If "
+                   "the test pad says it gets mouse events with no pressure, your tablet "
+                   "driver has Windows Ink turned off: choose WinTab here, or turn on Windows "
+                   "Ink in the driver. If the line breaks up or lags, try the other one."));
+        layout->addWidget(apiGroup);
+    }
+
+    // --- Curve and calibration ---
+    QGroupBox *curveGroup = new QGroupBox(tr("Pressure response"), page);
+    QHBoxLayout *curveRow = new QHBoxLayout(curveGroup);
+
+    pressureCurveWidget = new PressureCurveWidget(curveGroup);
+    pressureCurveWidget->setMinimumSize(200, 200);
+    curveRow->addWidget(pressureCurveWidget, 1);
+
+    QVBoxLayout *curveSide = new QVBoxLayout();
+    QFormLayout *curveForm = new QFormLayout();
+    pressurePresetCombo = new QComboBox(curveGroup);
+    pressurePresetCombo->addItem(tr("Linear"), int(PresetLinear));
+    pressurePresetCombo->addItem(tr("Firm (light touch, bold line)"), int(PresetFirm));
+    pressurePresetCombo->addItem(tr("Soft (press harder for width)"), int(PresetSoft));
+    pressurePresetCombo->addItem(tr("Custom"), int(PresetCustom));
+    curveForm->addRow(tr("Curve:"), pressurePresetCombo);
+
+    fullPressureSpin = new QDoubleSpinBox(curveGroup);
+    fullPressureSpin->setRange(20.0, 100.0);
+    fullPressureSpin->setDecimals(0);
+    fullPressureSpin->setSingleStep(5.0);
+    fullPressureSpin->setSuffix(QStringLiteral(" %"));
+    curveForm->addRow(tr("Full width at:"), fullPressureSpin);
+
+    pressureSmoothingSpin = new QDoubleSpinBox(curveGroup);
+    pressureSmoothingSpin->setRange(0.0, 100.0);
+    pressureSmoothingSpin->setDecimals(0);
+    pressureSmoothingSpin->setSingleStep(5.0);
+    pressureSmoothingSpin->setSuffix(QStringLiteral(" %"));
+    curveForm->addRow(tr("Pressure smoothing:"), pressureSmoothingSpin);
+    curveSide->addLayout(curveForm);
+
+    addHint(curveSide, curveGroup,
+            tr("Drag the points to bend the curve; double-click to add or remove one. "
+               "\"Full width at\" is how hard (of the pen's whole range) a press must be for "
+               "the full line width: lower it if you write lightly. Pressure smoothing "
+               "evens out sudden jumps in width; 0 % follows the pen exactly."));
+    curveSide->addStretch();
+    curveRow->addLayout(curveSide, 1);
+    layout->addWidget(curveGroup);
+
+    connect(pressurePresetCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
+        switch (pressurePresetCombo->currentData().toInt()) {
+            case PresetLinear: pressureCurveWidget->setPoints(PressureCurve::linearPoints()); break;
+            case PresetFirm: pressureCurveWidget->setPoints(PressureCurve::firmPoints()); break;
+            case PresetSoft: pressureCurveWidget->setPoints(PressureCurve::softPoints()); break;
+            default: break;
+        }
+    });
+    connect(pressureCurveWidget, &PressureCurveWidget::pointsEdited, this,
+            [this]() { selectPressurePreset(); });
+
+    // --- Test pad ---
+    QGroupBox *testGroup = new QGroupBox(tr("Test pad"), page);
+    QVBoxLayout *testBox = new QVBoxLayout(testGroup);
+    pressureTestPad = new PressureTestPad(testGroup);
+    pressureTestPad->setMinimumHeight(170);
+    pressureTestPad->setResponse(
+        [this](double raw) {
+            StrokePressure::PressureResponse r;
+            r.fullPressure = fullPressureSpin->value() / 100.0;
+            return r.scaled(raw);
+        },
+        [this](double x) { return pressureCurveWidget->eval(x); });
+    pressureTestPad->setPen(6.0, 0.6);
+    testBox->addWidget(pressureTestPad);
+
+    pressureInputLabel = new QLabel(tr("Nothing written yet."), testGroup);
+    pressureInputLabel->setWordWrap(true);
+    testBox->addWidget(pressureInputLabel);
+
+    QHBoxLayout *testButtons = new QHBoxLayout();
+    pressureCalibrateButton = new QPushButton(tr("Calibrate from what I wrote"), testGroup);
+    pressureCalibrateButton->setEnabled(false);
+    pressureCalibrateButton->setToolTip(
+        tr("Write a few lines here at your usual pressure first. Sets \"Full width at\" so "
+           "that your usual firm press gives the full line width."));
+    QPushButton *clearButton = new QPushButton(tr("Clear"), testGroup);
+    testButtons->addWidget(pressureCalibrateButton);
+    testButtons->addStretch();
+    testButtons->addWidget(clearButton);
+    testBox->addLayout(testButtons);
+    layout->addWidget(testGroup);
+
+    connect(pressureTestPad, &PressureTestPad::inputSeen, this,
+            [this](const QString &what, double curveInput) {
+                pressureInputLabel->setText(what);
+                pressureCurveWidget->showLiveInput(curveInput);
+            });
+    connect(pressureTestPad, &PressureTestPad::samplesChanged, this, [this]() {
+        pressureCalibrateButton->setEnabled(pressureTestPad->suggestedFullPressure() > 0.0);
+    });
+    connect(clearButton, &QPushButton::clicked, this, [this]() {
+        pressureTestPad->clear();
+        pressureCurveWidget->showLiveInput(-1.0);
+        pressureInputLabel->setText(tr("Nothing written yet."));
+    });
+    connect(pressureCalibrateButton, &QPushButton::clicked, this, [this]() {
+        const double full = pressureTestPad->suggestedFullPressure();
+        if (full <= 0.0) {
+            return;
+        }
+        const double percent = qBound(20.0, std::round(full * 100.0), 100.0);
+        fullPressureSpin->setValue(percent);
+        pressureInputLabel->setText(
+            tr("Calibrated: your firm press reaches %1 % of the pen's range, so that now "
+               "gives the full width. Write again to check.")
+                .arg(percent, 0, 'f', 0));
+        pressureTestPad->clear();
+    });
+
+    QPushButton *defaultsButton = new QPushButton(tr("Restore defaults"), page);
+    connect(defaultsButton, &QPushButton::clicked, this,
+            [this]() { setPressureControls(StrokePressure::PressureResponse{}); });
+    QHBoxLayout *defaultsRow = new QHBoxLayout();
+    defaultsRow->addStretch();
+    defaultsRow->addWidget(defaultsButton);
+    layout->addLayout(defaultsRow);
+    layout->addStretch();
+
+    setPressureControls(PenController::inputSmoothing().stylusPressure);
+
+    QScrollArea *scroll = new QScrollArea(this);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidget(page);
+    tabWidget->addTab(scroll, tr("Pen Pressure"));
+}
+
+void ControlPanelDialog::setPressureControls(const StrokePressure::PressureResponse &r)
+{
+    pressureCurveWidget->setPoints(r.curve);
+    fullPressureSpin->setValue(qBound(20.0, r.fullPressure * 100.0, 100.0));
+    pressureSmoothingSpin->setValue(qBound(0.0, r.smoothing * 100.0, 100.0));
+    selectPressurePreset();
+}
+
+StrokePressure::PressureResponse ControlPanelDialog::pressureFromControls() const
+{
+    StrokePressure::PressureResponse r;
+    r.curve = pressureCurveWidget->points();
+    r.fullPressure = fullPressureSpin->value() / 100.0;
+    r.smoothing = pressureSmoothingSpin->value() / 100.0;
+    return r;
+}
+
+void ControlPanelDialog::selectPressurePreset()
+{
+    using StrokePressure::PressureCurve;
+    const auto &pts = pressureCurveWidget->points();
+    int preset = PresetCustom;
+    if (samePoints(pts, PressureCurve::linearPoints())) {
+        preset = PresetLinear;
+    } else if (samePoints(pts, PressureCurve::firmPoints())) {
+        preset = PresetFirm;
+    } else if (samePoints(pts, PressureCurve::softPoints())) {
+        preset = PresetSoft;
+    }
+    pressurePresetCombo->setCurrentIndex(pressurePresetCombo->findData(preset));
+}
+
+void ControlPanelDialog::applyPressureSettings()
+{
+    // The response itself is saved with the smoothing (applySmoothingSettings).
+    if (!tabletApiCombo) {
+        return;
+    }
+    const bool wantWinTab = tabletApiCombo->currentData().toBool();
+    TabletApi::saveUseWinTab(wantWinTab);
+    if (wantWinTab != TabletApi::isWinTabEnabled()) {
+        if (!TabletApi::setWinTabEnabled(wantWinTab) && wantWinTab) {
+            QMessageBox::warning(
+                this, tr("Tablet interface"),
+                tr("WinTab could not be started: no tablet driver with WinTab support was "
+                   "found. SpeedyNote keeps using Windows Ink."));
+            TabletApi::saveUseWinTab(false);
+            tabletApiCombo->setCurrentIndex(0);
+        }
+    }
 }
 
 // ============================================================================

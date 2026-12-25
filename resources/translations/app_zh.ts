@@ -1711,6 +1711,98 @@ This helps prevent accidental palm touches while writing. Only affects Y-Axis On
         <source>Pen Smoothing</source>
         <translation>笔刷平滑</translation>
     </message>
+    <message>
+        <source>How hard you press decides how wide the Pen draws. Bend the curve, calibrate it to your hand, and try it on the test pad below before you apply.</source>
+        <translation>下笔力度决定钢笔线条的粗细。你可以调整曲线、按自己的手感校准，并在应用前先在下面的测试区试写。</translation>
+    </message>
+    <message>
+        <source>Tablet interface</source>
+        <translation>数位板接口</translation>
+    </message>
+    <message>
+        <source>Windows Ink (default)</source>
+        <translation>Windows Ink（默认）</translation>
+    </message>
+    <message>
+        <source>WinTab (tablet driver)</source>
+        <translation>WinTab（数位板驱动）</translation>
+    </message>
+    <message>
+        <source>Read the pen through:</source>
+        <translation>笔输入方式：</translation>
+    </message>
+    <message>
+        <source>Wacom, Huion, GAOMON, XP-Pen and most other tablets work with both. If the test pad says it gets mouse events with no pressure, your tablet driver has Windows Ink turned off: choose WinTab here, or turn on Windows Ink in the driver. If the line breaks up or lags, try the other one.</source>
+        <translation>Wacom、绘王、高漫、XP-Pen 等大多数数位板两种方式都支持。如果测试区显示收到的是没有压感的鼠标事件，说明数位板驱动里关闭了 Windows Ink：请在这里选择 WinTab，或在驱动中打开 Windows Ink。如果线条断续或延迟，可以换另一种试试。</translation>
+    </message>
+    <message>
+        <source>Pressure response</source>
+        <translation>压感响应</translation>
+    </message>
+    <message>
+        <source>Linear</source>
+        <translation>线性</translation>
+    </message>
+    <message>
+        <source>Firm (light touch, bold line)</source>
+        <translation>偏硬（轻按也有粗线）</translation>
+    </message>
+    <message>
+        <source>Soft (press harder for width)</source>
+        <translation>偏软（用力才变粗）</translation>
+    </message>
+    <message>
+        <source>Custom</source>
+        <translation>自定义</translation>
+    </message>
+    <message>
+        <source>Curve:</source>
+        <translation>曲线：</translation>
+    </message>
+    <message>
+        <source>Full width at:</source>
+        <translation>满粗压力：</translation>
+    </message>
+    <message>
+        <source>Pressure smoothing:</source>
+        <translation>压感平滑：</translation>
+    </message>
+    <message>
+        <source>Drag the points to bend the curve; double-click to add or remove one. &quot;Full width at&quot; is how hard (of the pen's whole range) a press must be for the full line width: lower it if you write lightly. Pressure smoothing evens out sudden jumps in width; 0 % follows the pen exactly.</source>
+        <translation>拖动控制点来调整曲线；双击可添加或删除控制点。“满粗压力”是达到最大线宽所需的力度（占笔压感总量程的比例）：下笔较轻的话就调低它。压感平滑会抹平线宽的突变；0 % 表示完全跟随笔的压力。</translation>
+    </message>
+    <message>
+        <source>Test pad</source>
+        <translation>测试区</translation>
+    </message>
+    <message>
+        <source>Nothing written yet.</source>
+        <translation>还没有写字。</translation>
+    </message>
+    <message>
+        <source>Calibrate from what I wrote</source>
+        <translation>按我写的校准</translation>
+    </message>
+    <message>
+        <source>Write a few lines here at your usual pressure first. Sets &quot;Full width at&quot; so that your usual firm press gives the full line width.</source>
+        <translation>先用平时的力度在这里写几笔。会据此设置“满粗压力”，让你平时较用力的一笔正好达到最大线宽。</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>清除</translation>
+    </message>
+    <message>
+        <source>Calibrated: your firm press reaches %1 % of the pen's range, so that now gives the full width. Write again to check.</source>
+        <translation>已校准：你较用力时达到笔压感量程的 %1 %，现在这个力度即为最大线宽。可以再写几笔检查。</translation>
+    </message>
+    <message>
+        <source>Pen Pressure</source>
+        <translation>压感</translation>
+    </message>
+    <message>
+        <source>WinTab could not be started: no tablet driver with WinTab support was found. SpeedyNote keeps using Windows Ink.</source>
+        <translation>无法启用 WinTab：没有找到支持 WinTab 的数位板驱动。SpeedyNote 将继续使用 Windows Ink。</translation>
+    </message>
 </context>
 <context>
     <name>CopyPagesToDocDialog</name>
@@ -6063,6 +6155,40 @@ and select &quot;Star&quot; to add it here.</source>
         <translation type="unfinished">
             <numerusform>%n个对应的</numerusform>
         </translation>
+    </message>
+</context>
+<context>
+    <name>PressureCurveWidget</name>
+    <message>
+        <source>Drag a point to bend the curve. Double-click to add a point, or to remove one.</source>
+        <translation>拖动控制点来调整曲线。双击可添加或删除控制点。</translation>
+    </message>
+    <message>
+        <source>pen pressure</source>
+        <translation>笔压力</translation>
+    </message>
+    <message>
+        <source>ink width</source>
+        <translation>线宽</translation>
+    </message>
+</context>
+<context>
+    <name>PressureTestPad</name>
+    <message>
+        <source>Stylus</source>
+        <translation>手写笔</translation>
+    </message>
+    <message>
+        <source>%1 via %2 · raw pressure %3 → ink %4%</source>
+        <translation>%1（%2）· 原始压力 %3 → 线宽 %4%</translation>
+    </message>
+    <message>
+        <source>Mouse events: no pressure. If this is your pen, the tablet driver is not sending pen input: turn on Windows Ink in the tablet driver, or choose WinTab above.</source>
+        <translation>收到的是鼠标事件，没有压感。如果你用的是笔，说明数位板驱动没有发送笔输入：请在驱动中打开 Windows Ink，或在上方选择 WinTab。</translation>
+    </message>
+    <message>
+        <source>Write here with your pen to test the pressure</source>
+        <translation>用笔在这里写字，测试压感</translation>
     </message>
 </context>
 </TS>

@@ -18,6 +18,7 @@
 #include "pdf/PdfTileCache.h"
 #include "ui/launcher/Launcher.h"
 #include "platform/SystemNotification.h"
+#include "platform/TabletApi.h"
 #include "core/DocumentViewport.h"
 #include "viewport/tools/PenController.h"  // input smoothing settings
 #include "viewport/CanvasChoice.h"
@@ -1414,6 +1415,10 @@ int main(int argc, char* argv[])
                 : DocumentViewport::EraserUndoGrouping::PerGesture);
         // Pen input smoothing (Xournal++-style stabilizer, mouse pressure)
         PenController::setInputSmoothing(PenController::loadInputSmoothing());
+        // Tablet interface: WinTab if chosen (Windows Ink is Qt's default)
+        if (TabletApi::canChooseWinTab() && TabletApi::savedUseWinTab()) {
+            TabletApi::setWinTabEnabled(true);
+        }
     }
 
     // ========== Initialize System Notifications ==========

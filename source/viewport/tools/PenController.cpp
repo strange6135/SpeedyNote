@@ -20,6 +20,7 @@
 
 #include <QRegion>
 #include <QSettings>
+#include <QStringList>
 #include <QTransform>
 #include <QUuid>
 
@@ -258,6 +259,14 @@ void PenController::startStroke(const PointerEvent& pe)
         pressure = m_pressureInference.begin(pe.viewportPos.x(), pe.viewportPos.y(), m_lastInputTime);
     }
 
+    // A stylus: its reading through the calibration and the response curve,
+    // then smoothed (ProCraft port, see PressureCurve.h).
+    m_shapeStylusPressure = !useFixedPressure && pe.source == PointerEvent::Stylus;
+    if (m_shapeStylusPressure) {
+        pressure = m_pressureSmoother.begin(smoothing.stylusPressure.smoothing,
+                                            stylusResponse(pe.pressure), m_lastInputTime);
+    }
+
     // Marker uses fixed pressure (1.0) for consistent thickness.
     // Pen applies the preset's min-width floor at capture time.
     appendStrokePoint(firstPos, pressure);
@@ -292,6 +301,8 @@ void PenController::continueStroke(const PointerEvent& pe)
     qreal pressure = useFixedPressure ? 1.0 : pe.pressure;
     if (m_inferPressure && !useFixedPressure) {
         pressure = m_pressureInference.next(pe.viewportPos.x(), pe.viewportPos.y(), time);
+    } else if (m_shapeStylusPressure && !useFixedPressure) {
+        pressure = m_pressureSmoother.next(stylusResponse(pe.pressure), time);
     }
 
     const QPointF pos = strokePosition(pe);
@@ -317,6 +328,17 @@ QPointF PenController::strokePosition(const PointerEvent& pe) const
     const QPointF docPos = camera().viewportToDocument(pe.viewportPos);
     const QPointF pageOrigin = camera().pagePosition(m_services.activeDrawingPage());
     return docPos - pageOrigin;
+}
+
+void PenController::setInputSmoothing(const InputSmoothing& smoothing)
+{
+    s_inputSmoothing = smoothing;
+    s_stylusCurve = StrokePressure::PressureCurve(smoothing.stylusPressure.curve);
+}
+
+qreal PenController::stylusResponse(qreal rawPressure)
+{
+    return s_stylusCurve.eval(s_inputSmoothing.stylusPressure.scaled(rawPressure));
 }
 
 qint64 PenController::inputTime(const PointerEvent& pe)
@@ -425,6 +447,35 @@ void PenController::setStrokePointPressure(int index, double pressure)
 
 // ----- Settings persistence ----------------------------------------------------
 
+QString PenController::curvePointsToString(const std::vector<StrokePressure::CurvePoint>& points)
+{
+    QStringList parts;
+    for (const StrokePressure::CurvePoint& p : points) {
+        parts << QString::number(p.x, 'g', 6) + QLatin1Char(',') + QString::number(p.y, 'g', 6);
+    }
+    return parts.join(QLatin1Char(';'));
+}
+
+std::vector<StrokePressure::CurvePoint> PenController::curvePointsFromString(
+    const QString& text, const std::vector<StrokePressure::CurvePoint>& fallback)
+{
+    std::vector<StrokePressure::CurvePoint> points;
+    const QStringList parts = text.split(QLatin1Char(';'), Qt::SkipEmptyParts);
+    for (const QString& part : parts) {
+        const QStringList xy = part.split(QLatin1Char(','));
+        bool okX = false, okY = false;
+        if (xy.size() != 2) {
+            continue;
+        }
+        const double x = xy[0].toDouble(&okX);
+        const double y = xy[1].toDouble(&okY);
+        if (okX && okY) {
+            points.push_back({x, y});
+        }
+    }
+    return points.size() >= 2 ? points : fallback;
+}
+
 PenController::InputSmoothing PenController::loadInputSmoothing()
 {
     QSettings settings(QStringLiteral("SpeedyNote"), QStringLiteral("App"));
@@ -462,6 +513,15 @@ PenController::InputSmoothing PenController::loadInputSmoothing()
 
     s.inferPointerPressure =
         settings.value(QStringLiteral("inferPointerPressure"), s.inferPointerPressure).toBool();
+
+    // Stylus pressure response
+    StrokePressure::PressureResponse& r = s.stylusPressure;
+    r.curve = curvePointsFromString(
+        settings.value(QStringLiteral("stylusPressureCurve")).toString(), r.curve);
+    r.fullPressure =
+        qBound(0.2, settings.value(QStringLiteral("stylusFullPressure"), r.fullPressure).toDouble(), 1.0);
+    r.smoothing =
+        qBound(0.0, settings.value(QStringLiteral("stylusPressureSmoothing"), r.smoothing).toDouble(), 1.0);
     settings.endGroup();
     return s;
 }
@@ -482,6 +542,9 @@ void PenController::saveInputSmoothing(const InputSmoothing& s)
     settings.setValue(QStringLiteral("mass"), s.pointer.mass);
     settings.setValue(QStringLiteral("finalizeStroke"), s.pointer.finalizeStroke);
     settings.setValue(QStringLiteral("inferPointerPressure"), s.inferPointerPressure);
+    settings.setValue(QStringLiteral("stylusPressureCurve"), curvePointsToString(s.stylusPressure.curve));
+    settings.setValue(QStringLiteral("stylusFullPressure"), s.stylusPressure.fullPressure);
+    settings.setValue(QStringLiteral("stylusPressureSmoothing"), s.stylusPressure.smoothing);
     settings.endGroup();
 }
 

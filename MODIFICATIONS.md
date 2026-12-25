@@ -52,5 +52,47 @@ Modified / 修改:
 - `resources/translations/app_zh.ts`, `resources/translations/app_zh.qm`
 - `README.md` (notice at the top)
 
+## 2026-12-25 — Stylus pressure response and tablet interface / 手写笔压感响应与数位板接口
+
+- **Pressure curve** for the stylus: linear, firm and soft presets or a custom curve with draggable
+  points, applied before the Pen preset's minimum width.
+  手写笔**压感曲线**：线性 / 偏硬 / 偏软预设，或拖动控制点自定义，作用于钢笔最小线宽之前。
+- **Full-width calibration** from strokes written on a test pad, and **pressure smoothing** that
+  behaves the same at any tablet report rate.
+  在测试区试写后**校准满粗压力**；**压感平滑**在任何数位板报告率下手感一致。
+- **Tablet interface** choice on Windows: Windows Ink (default) or WinTab, for drivers (such as
+  GAOMON's) that send pen input only through WinTab when Windows Ink is off.
+  Windows 下可选**数位板接口**：Windows Ink（默认）或 WinTab，适用于关闭 Windows Ink 后只通过
+  WinTab 发送笔输入的驱动（如高漫）。
+- A **Pen Pressure** settings tab with a live test pad, with Chinese translations.
+  设置中新增 **"压感"** 页，带实时测试区，含中文翻译。
+
+### Third-party code / 第三方代码
+
+The pressure curve (natural cubic spline sampled into a table, and the firm and soft stock curves)
+and the pressure smoothing are ported from [ProCraft](https://github.com/bearcraft-studios/procraft)
+(`crates/engine/src/curve.rs`, `crates/engine/src/stroke.rs`), Copyright (c) 2026 ArtCraft Team
+and the ProCraft contributors, licensed MIT OR Apache-2.0 and used here under the MIT licence:
+see [thirdparty/procraft/LICENSE-MIT](./thirdparty/procraft/LICENSE-MIT).
+
+压感曲线（自然三次样条采样成查找表，以及偏硬、偏软两条预设曲线）和压感平滑移植自
+[ProCraft](https://github.com/bearcraft-studios/procraft)，以 MIT 许可证使用，
+许可证全文见 [thirdparty/procraft/LICENSE-MIT](./thirdparty/procraft/LICENSE-MIT)。
+
+### Files / 文件
+
+Added / 新增:
+- `source/strokes/PressureCurve.h`, `source/strokes/PressureCurve.cpp`
+- `source/ui/widgets/PressureCurveWidget.h`, `source/ui/widgets/PressureCurveWidget.cpp`
+- `source/platform/TabletApi.h`, `source/platform/TabletApi.cpp`
+- `tests/strokes/PressureCurveTest.cpp` (standalone test, no Qt needed)
+- `thirdparty/procraft/LICENSE-MIT`, `thirdparty/procraft/README.md`
+
+Modified / 修改:
+- `source/viewport/tools/PenController.h`, `source/viewport/tools/PenController.cpp`
+- `source/ControlPanelDialog.h`, `source/ControlPanelDialog.cpp`
+- `source/Main.cpp`, `CMakeLists.txt`
+- `resources/translations/app_zh.ts`, `resources/translations/app_zh.qm`
+
 The full change history is in the git log of this branch.
 完整的改动记录见本分支的 git 提交历史。

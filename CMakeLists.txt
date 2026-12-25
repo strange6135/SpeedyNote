@@ -1000,6 +1000,7 @@ set(CORE_SOURCES
     source/viewport/tools/PanController.cpp
     source/viewport/tools/PenController.cpp
     source/strokes/StrokeStabilizer.cpp
+    source/strokes/PressureCurve.cpp
     source/viewport/tools/EraserController.cpp
     source/viewport/tools/LassoController.cpp
     source/viewport/tools/ObjectSelectController.cpp
@@ -1106,6 +1107,7 @@ set(UI_SOURCES
     source/ui/widgets/LinkSlotButton.cpp
     source/ui/widgets/ActionBarButton.cpp
     source/ui/widgets/PageWheelPicker.cpp
+    source/ui/widgets/PressureCurveWidget.cpp
     source/ui/widgets/UndoDeleteButton.cpp
     source/ui/widgets/ExportProgressWidget.cpp
     source/ui/widgets/LayerItemWidget.cpp
@@ -1287,6 +1289,7 @@ endif()
 # platform, so it is built unconditionally.
 set(PLATFORM_SOURCES
     source/platform/SystemNotification.cpp
+    source/platform/TabletApi.cpp
     source/harmony/HarmonyWindowSwitch.cpp
 )
 
@@ -1777,6 +1780,19 @@ if(SN_GPU_CANVAS)
         target_link_libraries(speedynote PRIVATE Qt6::GuiPrivate)
     else()
         target_link_libraries(speedynote Qt6::GuiPrivate)
+    endif()
+endif()
+
+# ============================================================================
+# Windows tablets: choose WinTab or Windows Ink (source/platform/TabletApi.cpp)
+# ============================================================================
+# Qt switches through its private QWindowsApplication interface; without the
+# private headers the setting is simply not offered.
+if(WIN32 AND NOT USE_QT5)
+    sn_check_gui_private("QtGui/private/qguiapplication_p.h" _sn_has_wintab_switch)
+    if(_sn_has_wintab_switch)
+        target_compile_definitions(speedynote PRIVATE SN_HAS_WINTAB_SWITCH)
+        target_link_libraries(speedynote Qt6::GuiPrivate)  # plain signature, as the Windows block
     endif()
 endif()
 

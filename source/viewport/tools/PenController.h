@@ -13,8 +13,10 @@
 #include "ToolController.h"
 #include "../OverlayCaches.h"  // LiveStrokeCache
 #include "../../strokes/StrokeStabilizer.h"
+#include "../../strokes/PressureCurve.h"
 
 #include <QColor>
+#include <QString>
 
 class Document;
 class ViewportCamera;
@@ -44,6 +46,8 @@ struct PenInputSmoothing {
     StrokeStabilizer::Settings pointer = defaultPointerStabilizer();  ///< Mouse, touchpad, finger
     StrokeStabilizer::Settings stylus;                                ///< Default: off
     bool inferPointerPressure = true;  ///< Speed-based pressure for the mouse/touchpad pen
+    /// Stylus pressure: calibration, response curve and smoothing (ProCraft port)
+    StrokePressure::PressureResponse stylusPressure;
 };
 
 class PenController final : public ToolController, private StrokeStabilizer::Sink {
@@ -52,11 +56,15 @@ public:
 
     // ----- Input smoothing (Xournal++-style stabilizer, global preference) -----
     using InputSmoothing = PenInputSmoothing;
-    static void setInputSmoothing(const InputSmoothing& smoothing) { s_inputSmoothing = smoothing; }
+    static void setInputSmoothing(const InputSmoothing& smoothing);
     static const InputSmoothing& inputSmoothing() { return s_inputSmoothing; }
     /// Read from / write to QSettings("SpeedyNote", "App"), keys tools/smoothing/*.
     static InputSmoothing loadInputSmoothing();
     static void saveInputSmoothing(const InputSmoothing& smoothing);
+    /// "x,y;x,y;..." for QSettings; unreadable text gives @p fallback.
+    static QString curvePointsToString(const std::vector<StrokePressure::CurvePoint>& points);
+    static std::vector<StrokePressure::CurvePoint> curvePointsFromString(
+        const QString& text, const std::vector<StrokePressure::CurvePoint>& fallback);
 
     void press(const PointerEvent& pe) override;
     void move(const PointerEvent& pe) override;
@@ -116,6 +124,8 @@ private:
     QPointF strokePosition(const PointerEvent& pe) const;
     /// Input time of @p pe in ms, from the clock chosen at pen-down.
     qint64 inputTime(const PointerEvent& pe);
+    /// Stylus pressure through calibration and curve (before smoothing).
+    static qreal stylusResponse(qreal rawPressure);
 
     // StrokeStabilizer::Sink
     void stabilizedPoint(double x, double y, double pressure) override;
@@ -142,6 +152,9 @@ private:
 
     // ----- Input smoothing of the stroke in progress -----
     static inline InputSmoothing s_inputSmoothing;
+    static inline StrokePressure::PressureCurve s_stylusCurve;  ///< Built from s_inputSmoothing
+    StrokePressure::PressureSmoother m_pressureSmoother;
+    bool m_shapeStylusPressure = false;  ///< This stroke's pressure goes through the stylus response
     StrokeStabilizer::Stabilizer m_stabilizer;
     StrokeStabilizer::PressureInference m_pressureInference;
     bool m_inferPressure = false;      ///< This stroke's pressure comes from its speed

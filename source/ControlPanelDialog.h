@@ -17,6 +17,9 @@
 // Forward declarations
 class MainWindow;
 struct PenInputSmoothing;
+class PressureCurveWidget;
+class PressureTestPad;
+namespace StrokePressure { struct PressureResponse; }
 
 /**
  * @brief Control Panel dialog for application settings.
@@ -108,6 +111,21 @@ private:
     void updateSmoothingControls();  ///< Enable only the parameters in use
     void setSmoothingControls(const PenInputSmoothing& smoothing);
     void applySmoothingSettings();
+
+    // === Pen Pressure tab (ProCraft-style response curve, tablet interface) ===
+    QComboBox *tabletApiCombo = nullptr;  // null where the interface cannot be chosen
+    QComboBox *pressurePresetCombo = nullptr;
+    PressureCurveWidget *pressureCurveWidget = nullptr;
+    QDoubleSpinBox *fullPressureSpin = nullptr;
+    QDoubleSpinBox *pressureSmoothingSpin = nullptr;
+    PressureTestPad *pressureTestPad = nullptr;
+    QLabel *pressureInputLabel = nullptr;
+    QPushButton *pressureCalibrateButton = nullptr;
+    void createPressureTab();
+    void setPressureControls(const StrokePressure::PressureResponse& response);
+    StrokePressure::PressureResponse pressureFromControls() const;
+    void selectPressurePreset();  ///< The preset combo follows the curve
+    void applyPressureSettings();
 
     // === Theme tab ===
     QWidget *themeTab;
