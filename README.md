@@ -1,10 +1,19 @@
 # SpeedyNote
 
-> **Unofficial modified version / 非官方修改版** — adds Xournal++-style pen smoothing and
-> simulated pressure for touchpad and mouse drawing. Not affiliated with the SpeedyNote project.
-> See [MODIFICATIONS.md](./MODIFICATIONS.md) for what changed. The original project is at
-> [alpha-liu-01/SpeedyNote](https://github.com/alpha-liu-01/SpeedyNote).
-> 新增 Xournal++ 风格的触控板/鼠标笔刷平滑与模拟压感，与官方项目无关，改动说明见 MODIFICATIONS.md。
+> **Unofficial modified version / 非官方修改版**
+>
+> **Optimized brush logic for more comfortable annotation on your notes.** Strokes drawn with a
+> touchpad or mouse are smoothed and get simulated pressure (ported from Xournal++); stylus
+> pressure gets an adjustable response curve, calibration and smoothing (ported from ProCraft),
+> with a choice of Windows Ink or WinTab for tablets such as GAOMON's.
+>
+> **优化了笔刷逻辑，可以更舒适地在笔记上批注。** 触控板和鼠标书写加入了防抖与模拟压感（移植自
+> Xournal++）；手写笔压感支持可调曲线、校准与平滑（移植自 ProCraft），并可在 Windows Ink 与 WinTab
+> 之间切换，适配高漫等数位板。
+>
+> Not affiliated with the SpeedyNote project. See [MODIFICATIONS.md](./MODIFICATIONS.md) for what
+> changed; the original project is at [alpha-liu-01/SpeedyNote](https://github.com/alpha-liu-01/SpeedyNote).
+> 与 SpeedyNote 官方项目无关，改动说明见 [MODIFICATIONS.md](./MODIFICATIONS.md)。
 
 <div align="center">
 
