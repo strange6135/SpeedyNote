@@ -1507,6 +1507,8 @@ void ControlPanelDialog::applySmoothingSettings()
     s.inferPointerPressure = inferPointerPressureCheck->isChecked();
     s.stylusPressure = pressureCurveWidget ? pressureFromControls()
                                            : PenController::inputSmoothing().stylusPressure;
+    s.brushCursor = brushCursorCheck ? brushCursorCheck->isChecked()
+                                     : PenController::inputSmoothing().brushCursor;
 
     PenController::setInputSmoothing(s);
     PenController::saveInputSmoothing(s);
@@ -1627,6 +1629,18 @@ void ControlPanelDialog::createPressureTab()
     connect(pressureCurveWidget, &PressureCurveWidget::pointsEdited, this,
             [this]() { selectPressurePreset(); });
 
+    // --- Cursor ---
+    QGroupBox *cursorGroup = new QGroupBox(tr("Cursor"), page);
+    QVBoxLayout *cursorBox = new QVBoxLayout(cursorGroup);
+    brushCursorCheck = new QCheckBox(tr("Show the brush size while the pen hovers"), cursorGroup);
+    brushCursorCheck->setChecked(PenController::inputSmoothing().brushCursor);
+    cursorBox->addWidget(brushCursorCheck);
+    addHint(cursorBox, cursorGroup,
+            tr("With the Pen or the Marker, a ring as wide as the line follows the pen above the "
+               "tablet, so you see where and how wide it will draw. The mouse and the touchpad "
+               "keep the ordinary arrow."));
+    layout->addWidget(cursorGroup);
+
     // --- Test pad ---
     QGroupBox *testGroup = new QGroupBox(tr("Test pad"), page);
     QVBoxLayout *testBox = new QVBoxLayout(testGroup);
@@ -1688,7 +1702,10 @@ void ControlPanelDialog::createPressureTab()
 
     QPushButton *defaultsButton = new QPushButton(tr("Restore defaults"), page);
     connect(defaultsButton, &QPushButton::clicked, this,
-            [this]() { setPressureControls(StrokePressure::PressureResponse{}); });
+            [this]() {
+                setPressureControls(StrokePressure::PressureResponse{});
+                brushCursorCheck->setChecked(true);
+            });
     QHBoxLayout *defaultsRow = new QHBoxLayout();
     defaultsRow->addStretch();
     defaultsRow->addWidget(defaultsButton);

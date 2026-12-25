@@ -1803,6 +1803,18 @@ This helps prevent accidental palm touches while writing. Only affects Y-Axis On
         <source>WinTab could not be started: no tablet driver with WinTab support was found. SpeedyNote keeps using Windows Ink.</source>
         <translation>无法启用 WinTab：没有找到支持 WinTab 的数位板驱动。SpeedyNote 将继续使用 Windows Ink。</translation>
     </message>
+    <message>
+        <source>Cursor</source>
+        <translation>光标</translation>
+    </message>
+    <message>
+        <source>Show the brush size while the pen hovers</source>
+        <translation>笔悬停时显示笔刷大小</translation>
+    </message>
+    <message>
+        <source>With the Pen or the Marker, a ring as wide as the line follows the pen above the tablet, so you see where and how wide it will draw. The mouse and the touchpad keep the ordinary arrow.</source>
+        <translation>使用钢笔或记号笔时，笔悬停在数位板上方会显示一个与线宽一样大的圆圈，让你看清落笔的位置和粗细。鼠标和触控板仍显示普通箭头。</translation>
+    </message>
 </context>
 <context>
     <name>CopyPagesToDocDialog</name>

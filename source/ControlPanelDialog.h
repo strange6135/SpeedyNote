@@ -121,6 +121,7 @@ private:
     PressureTestPad *pressureTestPad = nullptr;
     QLabel *pressureInputLabel = nullptr;
     QPushButton *pressureCalibrateButton = nullptr;
+    QCheckBox *brushCursorCheck = nullptr;
     void createPressureTab();
     void setPressureControls(const StrokePressure::PressureResponse& response);
     StrokePressure::PressureResponse pressureFromControls() const;

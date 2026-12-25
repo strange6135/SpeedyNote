@@ -16,6 +16,8 @@
 #include "../../strokes/PressureCurve.h"
 
 #include <QColor>
+#include <QPointF>
+#include <QRegion>
 #include <QString>
 
 class Document;
@@ -48,6 +50,9 @@ struct PenInputSmoothing {
     bool inferPointerPressure = true;  ///< Speed-based pressure for the mouse/touchpad pen
     /// Stylus pressure: calibration, response curve and smoothing (ProCraft port)
     StrokePressure::PressureResponse stylusPressure;
+    /// Show the brush's size as a ring while a stylus hovers (ProCraft-style);
+    /// the mouse keeps the ordinary arrow.
+    bool brushCursor = true;
 };
 
 class PenController final : public ToolController, private StrokeStabilizer::Sink {
@@ -72,6 +77,15 @@ public:
 
     void contributeOverlays(OverlayList& out, OverlaySlot slot) override;
     bool contributeLiveStroke(LiveStroke& out) override;
+    void updateCursor() override;
+
+    // ----- Brush cursor (ring of the brush's size while a stylus hovers) -----
+    /// The stylus hovers at @p pos (viewport px); the eraser end shows no ring.
+    void stylusHover(QPointF pos, bool eraserEnd);
+    /// A real mouse moved: the ring goes and the arrow comes back.
+    void mouseHover();
+    /// The pointer left the viewport, or the pen left proximity.
+    void pointerLeft();
 
     // ----- State -----
     bool isDrawing() const { return m_isDrawing; }
@@ -127,6 +141,14 @@ private:
     /// Stylus pressure through calibration and curve (before smoothing).
     static qreal stylusResponse(qreal rawPressure);
 
+    /// Ring radius in viewport px: half the full line width on screen, never under 2 px.
+    qreal brushCursorRadius() const;
+    QRegion brushCursorRegion(QPointF centre) const;
+    void addBrushCursor(OverlayList& out) const;
+    /// Hide the ring; @p restoreArrow also brings back the system arrow.
+    void hideBrushCursor(bool restoreArrow);
+    bool penToolActive() const;
+
     // StrokeStabilizer::Sink
     void stabilizedPoint(double x, double y, double pressure) override;
     void stabilizedEndPoint(double x, double y, double pressure) override;
@@ -154,7 +176,10 @@ private:
     static inline InputSmoothing s_inputSmoothing;
     static inline StrokePressure::PressureCurve s_stylusCurve;  ///< Built from s_inputSmoothing
     StrokePressure::PressureSmoother m_pressureSmoother;
-    bool m_shapeStylusPressure = false;  ///< This stroke's pressure goes through the stylus response
+    bool m_shapeStylusPressure = false;
+    bool m_brushCursorShown = false;  ///< The ring is drawn at m_brushCursorPos
+    bool m_cursorHidden = false;      ///< The system arrow is hidden for the stylus
+    QPointF m_brushCursorPos;  ///< This stroke's pressure goes through the stylus response
     StrokeStabilizer::Stabilizer m_stabilizer;
     StrokeStabilizer::PressureInference m_pressureInference;
     bool m_inferPressure = false;      ///< This stroke's pressure comes from its speed

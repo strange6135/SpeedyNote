@@ -94,5 +94,21 @@ Modified / 修改:
 - `source/Main.cpp`, `CMakeLists.txt`
 - `resources/translations/app_zh.ts`, `resources/translations/app_zh.qm`
 
+## 2026-12-25 — Brush cursor / 笔刷光标
+
+- With the Pen or the Marker, a **ring as wide as the line** follows the stylus while it hovers, a
+  thin dark line with a light edge so it shows on paper and ink alike; the mouse and the touchpad
+  keep the ordinary arrow. It can be turned off on the **Pen Pressure** tab.
+  使用钢笔或记号笔时，手写笔悬停处会显示**与线宽一样大的圆圈**（细黑线加白色外缘，在白纸和深色笔迹上都清晰）；
+  鼠标和触控板仍显示普通箭头。可在 **"压感"** 页关闭。
+
+The ring's look (dark line with a light edge outside it, a 2 px least radius) follows ProCraft's
+brush cursor (`android/.../ui/Chrome.kt`, `BrushCursor` and `cursorRingRadius`; MIT, see
+[thirdparty/procraft/LICENSE-MIT](./thirdparty/procraft/LICENSE-MIT)).
+圆圈的画法参考 ProCraft 的笔刷光标（MIT 许可）。
+
+Modified / 修改: `source/viewport/tools/PenController.{h,cpp}`, `source/core/DocumentViewport.cpp`,
+`source/ControlPanelDialog.{h,cpp}`, `resources/translations/app_zh.{ts,qm}`.
+
 The full change history is in the git log of this branch.
 完整的改动记录见本分支的 git 提交历史。

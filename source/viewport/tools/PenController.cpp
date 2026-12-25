@@ -132,6 +132,109 @@ void PenController::contributeOverlays(OverlayList& out, OverlaySlot slot)
     if (slot == OverlaySlot::BelowSelection && m_isDrawingStraightLine) {
         addStraightLinePreview(out);
     }
+    if (slot == OverlaySlot::Cursor) {
+        addBrushCursor(out);
+    }
+}
+
+// ============================================================================
+// Brush cursor
+// ============================================================================
+// After ProCraft's brush cursor (android/.../ui/Chrome.kt, BrushCursor and
+// cursorRingRadius; MIT, see thirdparty/procraft): a ring of the brush's size
+// where the stylus hovers, a thin dark line with a light edge just outside it
+// so the two read as one line on light paper and dark ink alike, and never
+// smaller than 2 px. The mouse keeps the ordinary arrow.
+
+namespace {
+constexpr qreal kBrushCursorLeast = 2.0;  ///< Least ring radius, px (ProCraft's CURSOR_LEAST)
+constexpr qreal kBrushCursorLine = 1.0;   ///< Dark line width, px
+constexpr qreal kBrushCursorEdge = 1.0;   ///< Light edge width, px (ProCraft's CURSOR_EDGE)
+constexpr qreal kBrushCursorPad = 4.0;    ///< Repaint margin around the ring
+}  // namespace
+
+bool PenController::penToolActive() const
+{
+    const ToolType tool = m_services.currentTool();
+    return tool == ToolType::Pen || tool == ToolType::Marker;
+}
+
+qreal PenController::brushCursorRadius() const
+{
+    const qreal thickness =
+        (m_services.currentTool() == ToolType::Marker) ? m_markerThickness : m_penThickness;
+    return qMax(kBrushCursorLeast, thickness * camera().zoom() / 2.0);
+}
+
+QRegion PenController::brushCursorRegion(QPointF centre) const
+{
+    const qreal r = brushCursorRadius() + kBrushCursorEdge + kBrushCursorPad;
+    return QRegion(QRectF(centre.x() - r, centre.y() - r, 2 * r, 2 * r).toAlignedRect());
+}
+
+void PenController::addBrushCursor(OverlayList& out) const
+{
+    if (!m_brushCursorShown || m_isDrawing || !penToolActive() || !s_inputSmoothing.brushCursor
+        || !m_services.pointerInViewport()) {
+        return;
+    }
+    const qreal r = brushCursorRadius();
+    QPen edge(QColor(255, 255, 255, 220), kBrushCursorEdge);
+    edge.setCosmetic(true);
+    QPen line(QColor(0, 0, 0, 230), kBrushCursorLine);
+    line.setCosmetic(true);
+    const qreal edgeR = r + (kBrushCursorLine + kBrushCursorEdge) / 2.0;
+    out << Overlay::ellipse(m_brushCursorPos, edgeR, edgeR, edge, Qt::NoBrush, true);
+    out << Overlay::ellipse(m_brushCursorPos, r, r, line, Qt::NoBrush, true);
+}
+
+void PenController::updateCursor()
+{
+    m_services.setToolCursor(m_cursorHidden ? QCursor(Qt::BlankCursor) : QCursor(Qt::ArrowCursor));
+}
+
+void PenController::stylusHover(QPointF pos, bool eraserEnd)
+{
+    if (eraserEnd || !penToolActive() || !s_inputSmoothing.brushCursor) {
+        hideBrushCursor(true);
+        return;
+    }
+    QRegion dirty = brushCursorRegion(pos);
+    if (m_brushCursorShown) {
+        dirty += brushCursorRegion(m_brushCursorPos);
+    }
+    m_brushCursorPos = pos;
+    m_brushCursorShown = true;
+    if (!m_cursorHidden) {
+        // The ring is the cursor now: the system arrow would sit on top of it.
+        m_cursorHidden = true;
+        updateCursor();
+    }
+    m_services.requestRepaint(dirty);
+}
+
+void PenController::mouseHover()
+{
+    hideBrushCursor(true);
+}
+
+void PenController::pointerLeft()
+{
+    hideBrushCursor(true);
+}
+
+void PenController::hideBrushCursor(bool restoreArrow)
+{
+    if (m_brushCursorShown) {
+        m_brushCursorShown = false;
+        m_services.requestRepaint(brushCursorRegion(m_brushCursorPos));
+    }
+    if (restoreArrow && m_cursorHidden) {
+        m_cursorHidden = false;
+        if (penToolActive()) {
+            updateCursor();
+        }
+    }
 }
 
 bool PenController::contributeLiveStroke(LiveStroke& out)
@@ -156,6 +259,9 @@ void PenController::setPenColor(const QColor& color)
 void PenController::setPenThickness(qreal thickness)
 {
     m_penThickness = qBound(0.5, thickness, 100.0);
+    if (m_brushCursorShown) {
+        m_services.requestRepaint(QRegion(m_services.viewportRect()));
+    }
 }
 
 void PenController::setPenMinStrokeWidth(qreal minWidth)
@@ -174,6 +280,9 @@ void PenController::setMarkerThickness(qreal thickness)
 {
     // Marker is typically wider than the pen
     m_markerThickness = qBound(1.0, thickness, 100.0);
+    if (m_brushCursorShown) {
+        m_services.requestRepaint(QRegion(m_services.viewportRect()));
+    }
 }
 
 void PenController::cancelStraightLine()
@@ -187,6 +296,10 @@ void PenController::cancelStraightLine()
 
 void PenController::startStroke(const PointerEvent& pe)
 {
+    // The stroke itself shows the width now; the ring comes back on hover.
+    // A mouse stroke brings the arrow back.
+    hideBrushCursor(pe.source != PointerEvent::Stylus);
+
     if (!document()) return;
 
     // Only drawing tools start strokes (Pen, Marker)
@@ -513,6 +626,7 @@ PenController::InputSmoothing PenController::loadInputSmoothing()
 
     s.inferPointerPressure =
         settings.value(QStringLiteral("inferPointerPressure"), s.inferPointerPressure).toBool();
+    s.brushCursor = settings.value(QStringLiteral("brushCursor"), s.brushCursor).toBool();
 
     // Stylus pressure response
     StrokePressure::PressureResponse& r = s.stylusPressure;
@@ -542,6 +656,7 @@ void PenController::saveInputSmoothing(const InputSmoothing& s)
     settings.setValue(QStringLiteral("mass"), s.pointer.mass);
     settings.setValue(QStringLiteral("finalizeStroke"), s.pointer.finalizeStroke);
     settings.setValue(QStringLiteral("inferPointerPressure"), s.inferPointerPressure);
+    settings.setValue(QStringLiteral("brushCursor"), s.brushCursor);
     settings.setValue(QStringLiteral("stylusPressureCurve"), curvePointsToString(s.stylusPressure.curve));
     settings.setValue(QStringLiteral("stylusFullPressure"), s.stylusPressure.fullPressure);
     settings.setValue(QStringLiteral("stylusPressureSmoothing"), s.stylusPressure.smoothing);

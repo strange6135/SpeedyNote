@@ -204,8 +204,9 @@ DocumentViewport::DocumentViewport(QWidget* parent)
         if (m_pointerInViewport && !m_input.pointerActive()) {
             m_pointerInViewport = false;
             
-            // Hide the eraser cursor
+            // Hide the eraser cursor and the brush ring
             m_eraserTool->pointerLeft();
+            m_penTool->pointerLeft();
         }
     });
 
@@ -2229,6 +2230,8 @@ void DocumentViewport::onMouseHover(QPointF viewportPos)
 
     // The eraser cursor follows (Eraser tool only)
     m_eraserTool->hoverMoved(oldPos, viewportPos);
+    // A real mouse: the pen's brush ring goes, the arrow comes back
+    m_penTool->mouseHover();
 
     // Advertise the empty space around the pages as a pan target. This
     // takes precedence over the tool cursors while hovering there, and the
@@ -2269,6 +2272,8 @@ void DocumentViewport::onTabletHover(QPointF viewportPos, bool eraserEnd)
 
     // The eraser cursor follows the pen (Eraser tool, or the eraser end)
     m_eraserTool->stylusHover(viewportPos, eraserEnd);
+    // The brush ring follows the pen (Pen and Marker)
+    m_penTool->stylusHover(viewportPos, eraserEnd);
 }
 
 void DocumentViewport::contextMenuEvent(QContextMenuEvent* event)
@@ -2560,8 +2565,9 @@ void DocumentViewport::leaveEvent(QEvent* event)
 {
     m_pointerInViewport = false;
     
-    // Hide the eraser cursor when the pointer leaves the viewport
+    // Hide the eraser cursor and the brush ring when the pointer leaves the viewport
     m_eraserTool->pointerLeft();
+    m_penTool->pointerLeft();
     
     QWidget::leaveEvent(event);
 }
@@ -2964,8 +2970,9 @@ bool DocumentViewport::event(QEvent* event)
             m_tabletHoverTimer->stop();
         }
         
-        // Hide the eraser cursor when the pen leaves proximity
+        // Hide the eraser cursor and the brush ring when the pen leaves proximity
         m_eraserTool->pointerLeft();
+        m_penTool->pointerLeft();
         return true;
     }
     
