@@ -380,6 +380,7 @@ PointerEvent InputRouter::fromMouse(QMouseEvent* event, PointerEvent::Type type)
     pe.buttons = event->buttons();
     pe.modifiers = event->modifiers();
     pe.timestamp = QDateTime::currentMSecsSinceEpoch();
+    pe.eventTime = static_cast<qint64>(event->timestamp());
 
     return pe;
 }
@@ -438,6 +439,7 @@ PointerEvent InputRouter::fromTablet(QTabletEvent* event, PointerEvent::Type typ
     pe.buttons = event->buttons();
     pe.modifiers = event->modifiers();
     pe.timestamp = QDateTime::currentMSecsSinceEpoch();
+    pe.eventTime = static_cast<qint64>(event->timestamp());
 
     return pe;
 }

@@ -19,6 +19,7 @@
 #include "ui/launcher/Launcher.h"
 #include "platform/SystemNotification.h"
 #include "core/DocumentViewport.h"
+#include "viewport/tools/PenController.h"  // input smoothing settings
 #include "viewport/CanvasChoice.h"
 // CLI support (Desktop only). Excluded on HarmonyOS as well: Qt builds the app
 // as a shared module loaded by an ArkTS host there, so there is no argv-taking
@@ -1411,6 +1412,8 @@ int main(int argc, char* argv[])
             toolSettings.value("tools/eraserUndoGrouping", 0).toInt() == 1
                 ? DocumentViewport::EraserUndoGrouping::PerStroke
                 : DocumentViewport::EraserUndoGrouping::PerGesture);
+        // Pen input smoothing (Xournal++-style stabilizer, mouse pressure)
+        PenController::setInputSmoothing(PenController::loadInputSmoothing());
     }
 
     // ========== Initialize System Notifications ==========

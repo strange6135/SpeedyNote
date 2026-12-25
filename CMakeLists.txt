@@ -999,6 +999,7 @@ set(CORE_SOURCES
     source/viewport/tools/StrokeTiles.cpp
     source/viewport/tools/PanController.cpp
     source/viewport/tools/PenController.cpp
+    source/strokes/StrokeStabilizer.cpp
     source/viewport/tools/EraserController.cpp
     source/viewport/tools/LassoController.cpp
     source/viewport/tools/ObjectSelectController.cpp

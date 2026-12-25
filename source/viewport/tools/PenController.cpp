@@ -19,6 +19,7 @@
 #include "../../layers/VectorLayer.h"
 
 #include <QRegion>
+#include <QSettings>
 #include <QTransform>
 #include <QUuid>
 
@@ -186,17 +187,17 @@ void PenController::cancelStraightLine()
 void PenController::startStroke(const PointerEvent& pe)
 {
     if (!document()) return;
-    
+
     // Only drawing tools start strokes (Pen, Marker)
     if (m_services.currentTool() != ToolType::Pen && m_services.currentTool() != ToolType::Marker) {
         return;
     }
-    
+
     // Determine stroke properties based on current tool (Task 2.8: Marker support)
     QColor strokeColor;
     qreal strokeThickness;
     bool useFixedPressure = false;  // Marker uses fixed thickness (ignores pressure)
-    
+
     if (m_services.currentTool() == ToolType::Marker) {
         strokeColor = m_markerColor;        // Includes alpha for opacity
         strokeThickness = m_markerThickness;
@@ -206,141 +207,293 @@ void PenController::startStroke(const PointerEvent& pe)
         strokeThickness = m_penThickness;
         useFixedPressure = false;           // Pen uses pressure for thickness
     }
-    
-    // For edgeless mode, we don't require a page hit - we use document coordinates
-    if (document()->isEdgeless()) {
-        m_isDrawing = true;
-        // CR-4: active drawing page 0 is used for edgeless mode to satisfy
-        // the activeDrawingPage() >= 0 checks of the live-stroke overlay (addLiveStroke).
-        // The actual tile is tracked in m_edgelessDrawingTile.
-        m_services.setActiveDrawingPage(0);
-        
-        // Initialize new stroke
-        m_currentStroke = VectorStroke();
-        m_currentStroke.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        m_currentStroke.color = strokeColor;
-        m_currentStroke.baseThickness = strokeThickness;
-        
-        // Reset incremental rendering cache
-        resetLiveStrokeCache();
-        
-        // Get document coordinates for the first point
-        QPointF docPt = camera().viewportToDocument(pe.viewportPos);
-        
-        // Store the tile coordinate where stroke starts
-        m_edgelessDrawingTile = document()->tileCoordForPoint(docPt);
-        
-        // Add first point (stored in DOCUMENT coordinates for edgeless)
-        // Marker uses fixed pressure (1.0) for consistent thickness.
-        // Pen applies the preset's min-width floor at capture time.
-        StrokePoint pt;
-        pt.pos = docPt;
-        pt.pressure = useFixedPressure ? 1.0 : applyPenPressureFloor(pe.pressure);
-        pt.timestamp = pe.timestamp;
-        m_currentStroke.points.append(pt);
-        return;
-    }
-    
-    // Paged mode - require valid page hit
-    if (!pe.pageHit.valid()) return;
-    
+
+    // Edgeless mode needs no page hit: it uses document coordinates.
+    // Paged mode requires one.
+    const bool edgeless = document()->isEdgeless();
+    if (!edgeless && !pe.pageHit.valid()) return;
+
     m_isDrawing = true;
-    m_services.setActiveDrawingPage(pe.pageHit.pageIndex);
-    
+    // CR-4: active drawing page 0 is used for edgeless mode to satisfy
+    // the activeDrawingPage() >= 0 checks of the live-stroke overlay (addLiveStroke).
+    // The actual tile is tracked in m_edgelessDrawingTile.
+    m_services.setActiveDrawingPage(edgeless ? 0 : pe.pageHit.pageIndex);
+
     // Initialize new stroke
     m_currentStroke = VectorStroke();
     m_currentStroke.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     m_currentStroke.color = strokeColor;
     m_currentStroke.baseThickness = strokeThickness;
-    
+
     // Reset incremental rendering cache (Task 2.3)
     resetLiveStrokeCache();
-    
-    // Add first point (in page-local coordinates)
-    // Marker uses fixed pressure (1.0) for consistent thickness
-    qreal effectivePressure = useFixedPressure ? 1.0 : pe.pressure;
-    addPointToStroke(pe.pageHit.pagePoint, effectivePressure, pe.timestamp);
+
+    // First point: document coordinates for edgeless, page-local for paged
+    QPointF firstPos;
+    if (edgeless) {
+        firstPos = camera().viewportToDocument(pe.viewportPos);
+        // Store the tile coordinate where stroke starts
+        m_edgelessDrawingTile = document()->tileCoordForPoint(firstPos);
+    } else {
+        firstPos = pe.pageHit.pagePoint;
+    }
+
+    // ----- Input smoothing (Xournal++ port, see StrokeStabilizer.h) -----
+    // Clock: the Qt event time when the platform gives one, else wall clock.
+    // Chosen once per stroke so that two clocks are never mixed.
+    m_useEventTime = pe.eventTime > 0;
+    m_lastInputTime = m_useEventTime ? pe.eventTime : pe.timestamp;
+    m_currentEventTimestamp = pe.timestamp;
+
+    const InputSmoothing& smoothing = s_inputSmoothing;
+    const bool pointerSource = (pe.source == PointerEvent::Mouse || pe.source == PointerEvent::Touch);
+
+    // A mouse or touchpad has no pressure: infer it from the speed so the pen
+    // still gets a living line. The Marker keeps its fixed pressure.
+    m_inferPressure = !useFixedPressure && pe.source == PointerEvent::Mouse
+                      && smoothing.inferPointerPressure;
+
+    qreal pressure = useFixedPressure ? 1.0 : pe.pressure;
+    if (m_inferPressure) {
+        pressure = m_pressureInference.begin(pe.viewportPos.x(), pe.viewportPos.y(), m_lastInputTime);
+    }
+
+    // Marker uses fixed pressure (1.0) for consistent thickness.
+    // Pen applies the preset's min-width floor at capture time.
+    appendStrokePoint(firstPos, pressure);
+
+    const StrokeStabilizer::Settings* stabilizer = nullptr;
+    if (pe.source == PointerEvent::Stylus) {
+        stabilizer = &smoothing.stylus;
+    } else if (pointerSource) {
+        stabilizer = &smoothing.pointer;
+    }
+    if (stabilizer && stabilizer->isActive()) {
+        // Tuned in screen pixels: stroke space times the zoom
+        m_stabilizer.begin(*stabilizer, firstPos.x(), firstPos.y(), pressure, m_lastInputTime,
+                           camera().zoom());
+    } else {
+        m_stabilizer.cancel();
+    }
 }
 
 void PenController::continueStroke(const PointerEvent& pe)
 {
     if (!m_isDrawing || !document()) return;
-    
+
+    // Paged mode needs its drawing page. Even if the pointer moves off it,
+    // drawing continues on that page (no page switches mid-stroke).
+    if (!document()->isEdgeless() && m_services.activeDrawingPage() < 0) return;
+
     // Task 2.8: Marker uses fixed pressure (1.0) for consistent thickness.
-    // Pen applies the active preset's min-width floor (baked into pressure).
-    bool useFixedPressure = (m_services.currentTool() == ToolType::Marker);
-    qreal effectivePressure = useFixedPressure ? 1.0 : applyPenPressureFloor(pe.pressure);
+    // Pen applies the active preset's min-width floor (appendStrokePoint).
+    const bool useFixedPressure = (m_services.currentTool() == ToolType::Marker);
+    const qint64 time = inputTime(pe);
+    qreal pressure = useFixedPressure ? 1.0 : pe.pressure;
+    if (m_inferPressure && !useFixedPressure) {
+        pressure = m_pressureInference.next(pe.viewportPos.x(), pe.viewportPos.y(), time);
+    }
 
-    // For edgeless mode, use document coordinates directly
+    const QPointF pos = strokePosition(pe);
+    m_currentEventTimestamp = pe.timestamp;
+
+    if (m_stabilizer.isActive()) {
+        // Paints zero or more points through stabilizedPoint()
+        m_stabilizer.feed(*this, pos.x(), pos.y(), pressure, time);
+    } else {
+        appendStrokePoint(pos, pressure);
+    }
+}
+
+QPointF PenController::strokePosition(const PointerEvent& pe) const
+{
     if (document()->isEdgeless()) {
-        QPointF docPt = camera().viewportToDocument(pe.viewportPos);
+        return camera().viewportToDocument(pe.viewportPos);
+    }
+    if (pe.pageHit.valid() && pe.pageHit.pageIndex == m_services.activeDrawingPage()) {
+        return pe.pageHit.pagePoint;
+    }
+    // Pointer moved off active page - extrapolate position
+    const QPointF docPos = camera().viewportToDocument(pe.viewportPos);
+    const QPointF pageOrigin = camera().pagePosition(m_services.activeDrawingPage());
+    return docPos - pageOrigin;
+}
 
-        // Point decimation (same logic as addPointToStroke but for document coords)
-        // Zoom-aware: threshold is constant in screen pixels, not document space.
-        if (!m_currentStroke.points.isEmpty()) {
-            const QPointF& lastPos = m_currentStroke.points.last().pos;
-            qreal dx = docPt.x() - lastPos.x();
-            qreal dy = docPt.y() - lastPos.y();
-            qreal distSq = dx * dx + dy * dy;
+qint64 PenController::inputTime(const PointerEvent& pe)
+{
+    if (!m_useEventTime) {
+        m_lastInputTime = pe.timestamp;
+    } else if (pe.eventTime > 0) {
+        m_lastInputTime = pe.eventTime;
+    }
+    // (an event without a time on the event clock keeps the previous one)
+    return m_lastInputTime;
+}
 
-            qreal docThreshold = MIN_SCREEN_DISTANCE / camera().zoom();
-            if (distSq < docThreshold * docThreshold) {
-                // Point too close - but update pressure peak if higher.
-                // Compare the floored effective pressure, not the raw reading,
-                // so the stored pressure can never slip below the min-width floor.
-                if (!useFixedPressure && effectivePressure > m_currentStroke.points.last().pressure) {
-                    m_currentStroke.points.last().pressure = effectivePressure;
-                }
-                return;
+void PenController::appendStrokePoint(const QPointF& strokePos, qreal pressure)
+{
+    if (document() && document()->isEdgeless()) {
+        addPointToStrokeEdgeless(strokePos, pressure, m_currentEventTimestamp);
+    } else {
+        addPointToStroke(strokePos, pressure, m_currentEventTimestamp);
+    }
+}
+
+void PenController::addPointToStrokeEdgeless(const QPointF& docPt, qreal pressure, qint64 timestamp)
+{
+    const qreal effectivePressure = applyPenPressureFloor(pressure);
+
+    // Point decimation (same logic as addPointToStroke but for document coords)
+    // Zoom-aware: threshold is constant in screen pixels, not document space.
+    if (!m_currentStroke.points.isEmpty()) {
+        const QPointF& lastPos = m_currentStroke.points.last().pos;
+        qreal dx = docPt.x() - lastPos.x();
+        qreal dy = docPt.y() - lastPos.y();
+        qreal distSq = dx * dx + dy * dy;
+
+        qreal docThreshold = MIN_SCREEN_DISTANCE / camera().zoom();
+        // (the stroke's end point is kept unless it repeats the last one)
+        if (distSq < docThreshold * docThreshold && !(m_keepNextPoint && distSq > 0.0)) {
+            // Point too close - but update pressure peak if higher.
+            // Compare the floored effective pressure, not the raw reading,
+            // so the stored pressure can never slip below the min-width floor.
+            if (effectivePressure > m_currentStroke.points.last().pressure) {
+                m_currentStroke.points.last().pressure = effectivePressure;
             }
+            return;
         }
+    }
 
-        StrokePoint pt;
-        pt.pos = docPt;
-        pt.pressure = effectivePressure;
-        pt.timestamp = pe.timestamp;
-        m_currentStroke.points.append(pt);
-        
-        // Dirty region update for edgeless (document coords → viewport coords)
-        // Use current stroke thickness (may be pen or marker)
-        qreal padding = m_currentStroke.baseThickness * 2 * camera().zoom();
-        QPointF vpPos = camera().documentToViewport(docPt);
-        QRectF dirtyRect(vpPos.x() - padding, vpPos.y() - padding, padding * 2, padding * 2);
-        
-        if (m_currentStroke.points.size() > 1) {
-            const auto& prevPt = m_currentStroke.points[m_currentStroke.points.size() - 2];
-            QPointF prevVpPos = camera().documentToViewport(prevPt.pos);
-            dirtyRect = dirtyRect.united(QRectF(prevVpPos.x() - padding, prevVpPos.y() - padding, 
-                                                 padding * 2, padding * 2));
-        }
-        
-        m_services.requestRepaint(dirtyRect.toAlignedRect());
+    StrokePoint pt;
+    pt.pos = docPt;
+    pt.pressure = effectivePressure;
+    pt.timestamp = timestamp;
+    m_currentStroke.points.append(pt);
+
+    // Dirty region update for edgeless (document coords → viewport coords)
+    // Use current stroke thickness (may be pen or marker)
+    qreal padding = m_currentStroke.baseThickness * 2 * camera().zoom();
+    QPointF vpPos = camera().documentToViewport(docPt);
+    QRectF dirtyRect(vpPos.x() - padding, vpPos.y() - padding, padding * 2, padding * 2);
+
+    if (m_currentStroke.points.size() > 1) {
+        const auto& prevPt = m_currentStroke.points[m_currentStroke.points.size() - 2];
+        QPointF prevVpPos = camera().documentToViewport(prevPt.pos);
+        dirtyRect = dirtyRect.united(QRectF(prevVpPos.x() - padding, prevVpPos.y() - padding,
+                                             padding * 2, padding * 2));
+    }
+
+    m_services.requestRepaint(dirtyRect.toAlignedRect());
+}
+
+// ----- StrokeStabilizer::Sink ------------------------------------------------
+
+void PenController::stabilizedPoint(double x, double y, double pressure)
+{
+    appendStrokePoint(QPointF(x, y), pressure);
+}
+
+void PenController::stabilizedEndPoint(double x, double y, double pressure)
+{
+    // The stabilizer trails the pointer by up to a few pixels; decimating the
+    // closing point would leave the stroke short of where the pointer stopped.
+    m_keepNextPoint = true;
+    appendStrokePoint(QPointF(x, y), pressure);
+    m_keepNextPoint = false;
+}
+
+int PenController::strokePointCount() const
+{
+    return static_cast<int>(m_currentStroke.points.size());
+}
+
+void PenController::strokePointAt(int index, double& x, double& y, double& pressure) const
+{
+    const StrokePoint& pt = m_currentStroke.points.at(index);
+    x = pt.pos.x();
+    y = pt.pos.y();
+    pressure = pt.pressure;
+}
+
+void PenController::setStrokePointPressure(int index, double pressure)
+{
+    if (index < 0 || index >= m_currentStroke.points.size()) {
         return;
     }
-    
-    // Paged mode
-    if (m_services.activeDrawingPage() < 0) return;
-    
-    // Get page-local coordinates
-    // Note: Even if pointer moves off the active page, we continue drawing
-    // to that page (don't switch pages mid-stroke)
-    QPointF pagePos;
-    if (pe.pageHit.valid() && pe.pageHit.pageIndex == m_services.activeDrawingPage()) {
-        pagePos = pe.pageHit.pagePoint;
-    } else {
-        // Pointer moved off active page - extrapolate position
-        QPointF docPos = camera().viewportToDocument(pe.viewportPos);
-        QPointF pageOrigin = camera().pagePosition(m_services.activeDrawingPage());
-        pagePos = docPos - pageOrigin;
-    }
-    
-    // Use effective pressure (fixed 1.0 for marker, actual pressure for pen)
-    addPointToStroke(pagePos, effectivePressure, pe.timestamp);
+    m_currentStroke.points[index].pressure = applyPenPressureFloor(pressure);
+}
+
+// ----- Settings persistence ----------------------------------------------------
+
+PenController::InputSmoothing PenController::loadInputSmoothing()
+{
+    QSettings settings(QStringLiteral("SpeedyNote"), QStringLiteral("App"));
+    settings.beginGroup(QStringLiteral("tools/smoothing"));
+
+    InputSmoothing s;  // defaults
+    auto averaging = [&](const char* key, StrokeStabilizer::Averaging fallback) {
+        const int v = settings.value(QLatin1String(key), static_cast<int>(fallback)).toInt();
+        return (v >= 0 && v <= 2) ? static_cast<StrokeStabilizer::Averaging>(v) : fallback;
+    };
+    auto preprocessor = [&](const char* key, StrokeStabilizer::Preprocessor fallback) {
+        const int v = settings.value(QLatin1String(key), static_cast<int>(fallback)).toInt();
+        return (v >= 0 && v <= 2) ? static_cast<StrokeStabilizer::Preprocessor>(v) : fallback;
+    };
+    s.pointer.averaging = averaging("pointerAveraging", s.pointer.averaging);
+    s.pointer.preprocessor = preprocessor("pointerPreprocessor", s.pointer.preprocessor);
+    s.stylus.averaging = averaging("stylusAveraging", s.stylus.averaging);
+    s.stylus.preprocessor = preprocessor("stylusPreprocessor", s.stylus.preprocessor);
+
+    // Shared tuning
+    StrokeStabilizer::Settings& p = s.pointer;
+    p.bufferSize = qBound(1, settings.value(QStringLiteral("bufferSize"), p.bufferSize).toInt(), 100);
+    p.sigma = qBound(0.01, settings.value(QStringLiteral("sigma"), p.sigma).toDouble(), 10.0);
+    p.deadzoneRadius =
+        qBound(0.0, settings.value(QStringLiteral("deadzoneRadius"), p.deadzoneRadius).toDouble(), 20.0);
+    p.cuspDetection = settings.value(QStringLiteral("cuspDetection"), p.cuspDetection).toBool();
+    p.drag = qBound(0.0, settings.value(QStringLiteral("drag"), p.drag).toDouble(), 1.0);
+    p.mass = qBound(1.0, settings.value(QStringLiteral("mass"), p.mass).toDouble(), 100.0);
+    p.finalizeStroke = settings.value(QStringLiteral("finalizeStroke"), p.finalizeStroke).toBool();
+    const StrokeStabilizer::Averaging stylusAveraging = s.stylus.averaging;
+    const StrokeStabilizer::Preprocessor stylusPreprocessor = s.stylus.preprocessor;
+    s.stylus = p;
+    s.stylus.averaging = stylusAveraging;
+    s.stylus.preprocessor = stylusPreprocessor;
+
+    s.inferPointerPressure =
+        settings.value(QStringLiteral("inferPointerPressure"), s.inferPointerPressure).toBool();
+    settings.endGroup();
+    return s;
+}
+
+void PenController::saveInputSmoothing(const InputSmoothing& s)
+{
+    QSettings settings(QStringLiteral("SpeedyNote"), QStringLiteral("App"));
+    settings.beginGroup(QStringLiteral("tools/smoothing"));
+    settings.setValue(QStringLiteral("pointerAveraging"), static_cast<int>(s.pointer.averaging));
+    settings.setValue(QStringLiteral("pointerPreprocessor"), static_cast<int>(s.pointer.preprocessor));
+    settings.setValue(QStringLiteral("stylusAveraging"), static_cast<int>(s.stylus.averaging));
+    settings.setValue(QStringLiteral("stylusPreprocessor"), static_cast<int>(s.stylus.preprocessor));
+    settings.setValue(QStringLiteral("bufferSize"), s.pointer.bufferSize);
+    settings.setValue(QStringLiteral("sigma"), s.pointer.sigma);
+    settings.setValue(QStringLiteral("deadzoneRadius"), s.pointer.deadzoneRadius);
+    settings.setValue(QStringLiteral("cuspDetection"), s.pointer.cuspDetection);
+    settings.setValue(QStringLiteral("drag"), s.pointer.drag);
+    settings.setValue(QStringLiteral("mass"), s.pointer.mass);
+    settings.setValue(QStringLiteral("finalizeStroke"), s.pointer.finalizeStroke);
+    settings.setValue(QStringLiteral("inferPointerPressure"), s.inferPointerPressure);
+    settings.endGroup();
 }
 
 void PenController::finishStroke()
 {
     if (!m_isDrawing) return;
+
+    // The stabilizer trails the pointer: paint the closing spline to where
+    // the pointer actually stopped.
+    if (m_stabilizer.isActive()) {
+        m_stabilizer.finish(*this);
+    }
     
     // Don't save empty strokes
     if (m_currentStroke.points.isEmpty()) {
@@ -684,7 +837,8 @@ void PenController::addPointToStroke(const QPointF& pagePos, qreal pressure, qin
         qreal distSq = dx * dx + dy * dy;
 
         qreal docThreshold = MIN_SCREEN_DISTANCE / camera().zoom();
-        if (distSq < docThreshold * docThreshold) {
+        // (the stroke's end point is kept unless it repeats the last one)
+        if (distSq < docThreshold * docThreshold && !(m_keepNextPoint && distSq > 0.0)) {
             // Point too close - but update pressure peak if higher.
             // Compare the *floored* pressure so the stored peak never slips
             // below the preset's min-width floor.

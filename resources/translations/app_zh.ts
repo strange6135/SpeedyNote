@@ -1623,6 +1623,94 @@ This helps prevent accidental palm touches while writing. Only affects Y-Axis On
         <source>About</source>
         <translation type="unfinished">关于</translation>
     </message>
+    <message>
+        <source>Smooths the Pen and the Marker while you draw, with the stroke stabilizer of Xournal++. Most useful with a mouse or a touchpad, whose input is shaky and has no pressure. Changes apply to the next stroke.</source>
+        <translation>书写时对钢笔和马克笔进行平滑处理，使用移植自 Xournal++ 的笔画防抖器。对鼠标和触控板最有用：它们的输入抖动大，而且没有压感。修改从下一笔开始生效。</translation>
+    </message>
+    <message>
+        <source>Arithmetic mean</source>
+        <translation>算术平均</translation>
+    </message>
+    <message>
+        <source>Velocity-based Gaussian</source>
+        <translation>基于速度的高斯平均</translation>
+    </message>
+    <message>
+        <source>Dead zone</source>
+        <translation>死区</translation>
+    </message>
+    <message>
+        <source>Inertia</source>
+        <translation>惯性</translation>
+    </message>
+    <message>
+        <source>Mouse and touchpad</source>
+        <translation>鼠标和触控板</translation>
+    </message>
+    <message>
+        <source>Averaging:</source>
+        <translation>平均方式：</translation>
+    </message>
+    <message>
+        <source>Preprocessor:</source>
+        <translation>预处理：</translation>
+    </message>
+    <message>
+        <source>Simulate pen pressure from the drawing speed</source>
+        <translation>根据书写速度模拟压感</translation>
+    </message>
+    <message>
+        <source>Recommended: Velocity-based Gaussian with a dead zone. Simulated pressure draws slow movement thicker and fast movement thinner, and lets a stroke start light, so lines drawn on a touchpad look like ink rather than wire. The Pen preset&apos;s minimum width still applies; the Marker keeps a fixed width.</source>
+        <translation>推荐：基于速度的高斯平均 + 死区。模拟压感让慢速移动的线条更粗、快速移动的更细，并让笔画轻轻起笔，使触控板画出的线条更像墨迹而不是铁丝。钢笔预设的最小宽度仍然有效；马克笔保持固定宽度。</translation>
+    </message>
+    <message>
+        <source>A stylus is usually precise already, so this is off by default. Turn it on for shaky handwriting or a noisy digitizer.</source>
+        <translation>手写笔本身通常已经足够精确，因此默认关闭。如果手写容易抖动或数位板噪声较大，可以开启。</translation>
+    </message>
+    <message>
+        <source>Stabilizer parameters</source>
+        <translation>防抖参数</translation>
+    </message>
+    <message>
+        <source>Arithmetic mean: points averaged:</source>
+        <translation>算术平均：参与平均的点数：</translation>
+    </message>
+    <message>
+        <source>Gaussian: sigma (px/ms):</source>
+        <translation>高斯：sigma（像素/毫秒）：</translation>
+    </message>
+    <message>
+        <source>Dead zone: radius:</source>
+        <translation>死区：半径：</translation>
+    </message>
+    <message>
+        <source>Dead zone: keep sharp corners</source>
+        <translation>死区：保留尖角</translation>
+    </message>
+    <message>
+        <source>Inertia: drag:</source>
+        <translation>惯性：阻力：</translation>
+    </message>
+    <message>
+        <source>Inertia: mass:</source>
+        <translation>惯性：质量：</translation>
+    </message>
+    <message>
+        <source>Finish each stroke where the pointer stopped</source>
+        <translation>在指针停下的位置收笔</translation>
+    </message>
+    <message>
+        <source>Larger values smooth more but make the line trail further behind the pointer. Distances are in screen pixels, so the feel does not change with the zoom. The dead zone ignores movement smaller than its radius, which removes jitter; inertia makes the line behave like a weight on a spring.</source>
+        <translation>数值越大越平滑，但线条会更落后于指针。距离以屏幕像素计，所以手感不随缩放变化。死区会忽略小于其半径的移动，从而消除抖动；惯性让线条像挂在弹簧上的重物一样运动。</translation>
+    </message>
+    <message>
+        <source>Restore defaults</source>
+        <translation>恢复默认值</translation>
+    </message>
+    <message>
+        <source>Pen Smoothing</source>
+        <translation>笔刷平滑</translation>
+    </message>
 </context>
 <context>
     <name>CopyPagesToDocDialog</name>

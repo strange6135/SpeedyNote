@@ -44,4 +44,10 @@ struct PointerEvent {
 
     // Timestamp for velocity calculations
     qint64 timestamp = 0;
+
+    /// When the input happened, from the Qt event (milliseconds, arbitrary
+    /// origin), or 0 if unknown. Unlike `timestamp` (wall clock when the event
+    /// was handled) it is not bunched up when the event loop falls behind, so
+    /// speeds computed from it are steadier.
+    qint64 eventTime = 0;
 };

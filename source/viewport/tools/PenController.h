@@ -12,15 +12,51 @@
 
 #include "ToolController.h"
 #include "../OverlayCaches.h"  // LiveStrokeCache
+#include "../../strokes/StrokeStabilizer.h"
 
 #include <QColor>
 
 class Document;
 class ViewportCamera;
 
-class PenController final : public ToolController {
+/**
+ * @brief How raw pointer input is smoothed before it becomes a stroke.
+ *
+ * Mouse and touchpad input (and finger input routed as a pointer) has no
+ * pressure and, on a touchpad especially, a low sample rate and a lot of
+ * jitter; a stylus is usually clean already. Hence two stabilizer choices.
+ * The tuning parameters (buffer size, sigma, radius, drag, mass, cusp
+ * detection, finishing) are shared and kept equal in both.
+ *
+ * At namespace scope rather than nested in PenController: a static member of
+ * PenController default-constructs it, which clang refuses for a nested class
+ * with default member initializers.
+ */
+struct PenInputSmoothing {
+    static StrokeStabilizer::Settings defaultPointerStabilizer()
+    {
+        StrokeStabilizer::Settings s;
+        s.averaging = StrokeStabilizer::Averaging::VelocityGaussian;
+        s.preprocessor = StrokeStabilizer::Preprocessor::Deadzone;
+        return s;
+    }
+
+    StrokeStabilizer::Settings pointer = defaultPointerStabilizer();  ///< Mouse, touchpad, finger
+    StrokeStabilizer::Settings stylus;                                ///< Default: off
+    bool inferPointerPressure = true;  ///< Speed-based pressure for the mouse/touchpad pen
+};
+
+class PenController final : public ToolController, private StrokeStabilizer::Sink {
 public:
     using ToolController::ToolController;
+
+    // ----- Input smoothing (Xournal++-style stabilizer, global preference) -----
+    using InputSmoothing = PenInputSmoothing;
+    static void setInputSmoothing(const InputSmoothing& smoothing) { s_inputSmoothing = smoothing; }
+    static const InputSmoothing& inputSmoothing() { return s_inputSmoothing; }
+    /// Read from / write to QSettings("SpeedyNote", "App"), keys tools/smoothing/*.
+    static InputSmoothing loadInputSmoothing();
+    static void saveInputSmoothing(const InputSmoothing& smoothing);
 
     void press(const PointerEvent& pe) override;
     void move(const PointerEvent& pe) override;
@@ -73,6 +109,21 @@ private:
     void finishStroke();
     void finishStrokeEdgeless();
     void addPointToStroke(const QPointF& pagePos, qreal pressure, qint64 timestamp = 0);
+    void addPointToStrokeEdgeless(const QPointF& docPos, qreal pressure, qint64 timestamp);
+    /// Add a point in stroke space (document coords edgeless, page coords paged).
+    void appendStrokePoint(const QPointF& strokePos, qreal pressure);
+    /// The pointer position in stroke space.
+    QPointF strokePosition(const PointerEvent& pe) const;
+    /// Input time of @p pe in ms, from the clock chosen at pen-down.
+    qint64 inputTime(const PointerEvent& pe);
+
+    // StrokeStabilizer::Sink
+    void stabilizedPoint(double x, double y, double pressure) override;
+    void stabilizedEndPoint(double x, double y, double pressure) override;
+    int strokePointCount() const override;
+    void strokePointAt(int index, double& x, double& y, double& pressure) const override;
+    void setStrokePointPressure(int index, double pressure) override;
+
     void createStraightLineStroke(const QPointF& start, const QPointF& end);
     void resetLiveStrokeCache();
     void addLiveStroke(LiveStroke& out);
@@ -88,6 +139,16 @@ private:
     bool m_isDrawing = false;
     LiveStrokeCache m_liveStroke;                     ///< The stroke at viewport size
     Document::TileCoord m_edgelessDrawingTile = {0, 0};  ///< Edgeless: tile the stroke started in
+
+    // ----- Input smoothing of the stroke in progress -----
+    static inline InputSmoothing s_inputSmoothing;
+    StrokeStabilizer::Stabilizer m_stabilizer;
+    StrokeStabilizer::PressureInference m_pressureInference;
+    bool m_inferPressure = false;      ///< This stroke's pressure comes from its speed
+    bool m_useEventTime = false;       ///< The Qt event clock is available for this stroke
+    qint64 m_lastInputTime = 0;        ///< Last input time (ms), on that clock
+    qint64 m_currentEventTimestamp = 0;  ///< Wall-clock stamp for points painted now
+    bool m_keepNextPoint = false;      ///< Exempt the next point from decimation
 
     // ----- Straight line (Task 2.9) -----
     bool m_straightLineMode = false;

@@ -4,6 +4,7 @@
 #include "core/ShortcutManager.h"
 #include "core/DocumentViewport.h"
 #include "viewport/CanvasChoice.h"
+#include "viewport/tools/PenController.h"  // input smoothing
 
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -26,6 +27,7 @@
 #include <QIcon>
 #include <QStandardPaths>
 #include <QSettings>
+#include <QScrollArea>
 #include <QTimer>
 #include <QTabletEvent>
 #include <QDesktopServices>
@@ -170,6 +172,7 @@ ControlPanelDialog::ControlPanelDialog(MainWindow *mainWindow, QWidget *parent)
     // === Working Tabs ===
     createBackgroundTab();  // Background settings (first tab for importance)
     createToolsTab();       // Stroke tool settings
+    createSmoothingTab();   // Pen smoothing (stroke stabilizer)
     createShortcutsTab();   // Phase 5.1: Keyboard shortcuts tab
 
     createThemeTab();
@@ -416,6 +419,9 @@ void ControlPanelDialog::applyChanges()
 
     if (ocrCjkGridModeCheck)
         settings.setValue("ocrCjkGridMode", ocrCjkGridModeCheck->isChecked());
+
+    // Apply pen smoothing settings
+    applySmoothingSettings();
 
     // Apply language settings
     settings.setValue("useSystemLanguage", useSystemLanguageCheckbox->isChecked());
@@ -1278,6 +1284,225 @@ void ControlPanelDialog::createToolsTab()
     layout->addStretch();
 
     tabWidget->addTab(toolsTab, tr("Tools"));
+}
+
+// ============================================================================
+// Pen Smoothing Tab (stroke stabilizer ported from Xournal++)
+// ============================================================================
+
+void ControlPanelDialog::createSmoothingTab()
+{
+    using StrokeStabilizer::Averaging;
+    using StrokeStabilizer::Preprocessor;
+
+    QWidget *page = new QWidget();
+    QVBoxLayout *layout = new QVBoxLayout(page);
+
+    QLabel *intro = new QLabel(
+        tr("Smooths the Pen and the Marker while you draw, with the stroke stabilizer "
+           "of Xournal++. Most useful with a mouse or a touchpad, whose input is shaky "
+           "and has no pressure. Changes apply to the next stroke."),
+        page);
+    intro->setWordWrap(true);
+    layout->addWidget(intro);
+
+    auto makeAveragingCombo = [this](QWidget *parent) {
+        QComboBox *combo = new QComboBox(parent);
+        combo->addItem(tr("None"), int(Averaging::None));
+        combo->addItem(tr("Arithmetic mean"), int(Averaging::Arithmetic));
+        combo->addItem(tr("Velocity-based Gaussian"), int(Averaging::VelocityGaussian));
+        connect(combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+                [this](int) { updateSmoothingControls(); });
+        return combo;
+    };
+    auto makePreprocessorCombo = [this](QWidget *parent) {
+        QComboBox *combo = new QComboBox(parent);
+        combo->addItem(tr("None"), int(Preprocessor::None));
+        combo->addItem(tr("Dead zone"), int(Preprocessor::Deadzone));
+        combo->addItem(tr("Inertia"), int(Preprocessor::Inertia));
+        connect(combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+                [this](int) { updateSmoothingControls(); });
+        return combo;
+    };
+    auto addHint = [](QFormLayout *form, QWidget *parent, const QString &text) {
+        QLabel *hint = new QLabel(text, parent);
+        hint->setWordWrap(true);
+        hint->setStyleSheet("color: gray; font-size: 11px;");
+        form->addRow(hint);
+    };
+
+    // --- Mouse and touchpad ---
+    QGroupBox *pointerGroup = new QGroupBox(tr("Mouse and touchpad"), page);
+    QFormLayout *pointerForm = new QFormLayout(pointerGroup);
+    pointerAveragingCombo = makeAveragingCombo(pointerGroup);
+    pointerPreprocessorCombo = makePreprocessorCombo(pointerGroup);
+    pointerForm->addRow(tr("Averaging:"), pointerAveragingCombo);
+    pointerForm->addRow(tr("Preprocessor:"), pointerPreprocessorCombo);
+    inferPointerPressureCheck =
+        new QCheckBox(tr("Simulate pen pressure from the drawing speed"), pointerGroup);
+    pointerForm->addRow(inferPointerPressureCheck);
+    addHint(pointerForm, pointerGroup,
+            tr("Recommended: Velocity-based Gaussian with a dead zone. Simulated pressure "
+               "draws slow movement thicker and fast movement thinner, and lets a stroke "
+               "start light, so lines drawn on a touchpad look like ink rather than wire. "
+               "The Pen preset's minimum width still applies; the Marker keeps a fixed width."));
+    layout->addWidget(pointerGroup);
+
+    // --- Stylus ---
+    QGroupBox *stylusGroup = new QGroupBox(tr("Stylus"), page);
+    QFormLayout *stylusForm = new QFormLayout(stylusGroup);
+    stylusAveragingCombo = makeAveragingCombo(stylusGroup);
+    stylusPreprocessorCombo = makePreprocessorCombo(stylusGroup);
+    stylusForm->addRow(tr("Averaging:"), stylusAveragingCombo);
+    stylusForm->addRow(tr("Preprocessor:"), stylusPreprocessorCombo);
+    addHint(stylusForm, stylusGroup,
+            tr("A stylus is usually precise already, so this is off by default. Turn it on "
+               "for shaky handwriting or a noisy digitizer."));
+    layout->addWidget(stylusGroup);
+
+    // --- Shared tuning ---
+    QGroupBox *tuningGroup = new QGroupBox(tr("Stabilizer parameters"), page);
+    QFormLayout *tuningForm = new QFormLayout(tuningGroup);
+
+    stabilizerBufferSizeSpin = new QSpinBox(tuningGroup);
+    stabilizerBufferSizeSpin->setRange(1, 100);
+    tuningForm->addRow(tr("Arithmetic mean: points averaged:"), stabilizerBufferSizeSpin);
+
+    stabilizerSigmaSpin = new QDoubleSpinBox(tuningGroup);
+    stabilizerSigmaSpin->setRange(0.01, 10.0);
+    stabilizerSigmaSpin->setDecimals(2);
+    stabilizerSigmaSpin->setSingleStep(0.05);
+    tuningForm->addRow(tr("Gaussian: sigma (px/ms):"), stabilizerSigmaSpin);
+
+    stabilizerDeadzoneSpin = new QDoubleSpinBox(tuningGroup);
+    stabilizerDeadzoneSpin->setRange(0.0, 20.0);
+    stabilizerDeadzoneSpin->setDecimals(1);
+    stabilizerDeadzoneSpin->setSingleStep(0.1);
+    stabilizerDeadzoneSpin->setSuffix(tr(" px"));
+    tuningForm->addRow(tr("Dead zone: radius:"), stabilizerDeadzoneSpin);
+
+    stabilizerCuspCheck = new QCheckBox(tr("Dead zone: keep sharp corners"), tuningGroup);
+    tuningForm->addRow(stabilizerCuspCheck);
+
+    stabilizerDragSpin = new QDoubleSpinBox(tuningGroup);
+    stabilizerDragSpin->setRange(0.0, 1.0);
+    stabilizerDragSpin->setDecimals(2);
+    stabilizerDragSpin->setSingleStep(0.05);
+    tuningForm->addRow(tr("Inertia: drag:"), stabilizerDragSpin);
+
+    stabilizerMassSpin = new QDoubleSpinBox(tuningGroup);
+    stabilizerMassSpin->setRange(1.0, 100.0);
+    stabilizerMassSpin->setDecimals(1);
+    stabilizerMassSpin->setSingleStep(0.5);
+    tuningForm->addRow(tr("Inertia: mass:"), stabilizerMassSpin);
+
+    stabilizerFinalizeCheck =
+        new QCheckBox(tr("Finish each stroke where the pointer stopped"), tuningGroup);
+    tuningForm->addRow(stabilizerFinalizeCheck);
+
+    addHint(tuningForm, tuningGroup,
+            tr("Larger values smooth more but make the line trail further behind the "
+               "pointer. Distances are in screen pixels, so the feel does not change with "
+               "the zoom. The dead zone ignores movement smaller than its radius, which "
+               "removes jitter; inertia makes the line behave like a weight on a spring."));
+    layout->addWidget(tuningGroup);
+
+    QPushButton *defaultsButton = new QPushButton(tr("Restore defaults"), page);
+    connect(defaultsButton, &QPushButton::clicked, this, [this]() {
+        PenInputSmoothing defaults;
+        defaults.stylus = defaults.pointer;
+        defaults.stylus.averaging = Averaging::None;
+        defaults.stylus.preprocessor = Preprocessor::None;
+        setSmoothingControls(defaults);
+    });
+    QHBoxLayout *defaultsRow = new QHBoxLayout();
+    defaultsRow->addStretch();
+    defaultsRow->addWidget(defaultsButton);
+    layout->addLayout(defaultsRow);
+    layout->addStretch();
+
+    setSmoothingControls(PenController::inputSmoothing());
+
+    QScrollArea *scroll = new QScrollArea(this);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidget(page);
+    tabWidget->addTab(scroll, tr("Pen Smoothing"));
+}
+
+void ControlPanelDialog::setSmoothingControls(const PenInputSmoothing &s)
+{
+    auto select = [](QComboBox *combo, int value) {
+        const int index = combo->findData(value);
+        combo->setCurrentIndex(index >= 0 ? index : 0);
+    };
+    select(pointerAveragingCombo, int(s.pointer.averaging));
+    select(pointerPreprocessorCombo, int(s.pointer.preprocessor));
+    select(stylusAveragingCombo, int(s.stylus.averaging));
+    select(stylusPreprocessorCombo, int(s.stylus.preprocessor));
+    inferPointerPressureCheck->setChecked(s.inferPointerPressure);
+    stabilizerBufferSizeSpin->setValue(s.pointer.bufferSize);
+    stabilizerSigmaSpin->setValue(s.pointer.sigma);
+    stabilizerDeadzoneSpin->setValue(s.pointer.deadzoneRadius);
+    stabilizerCuspCheck->setChecked(s.pointer.cuspDetection);
+    stabilizerDragSpin->setValue(s.pointer.drag);
+    stabilizerMassSpin->setValue(s.pointer.mass);
+    stabilizerFinalizeCheck->setChecked(s.pointer.finalizeStroke);
+    updateSmoothingControls();
+}
+
+void ControlPanelDialog::updateSmoothingControls()
+{
+    if (!pointerAveragingCombo || !stylusPreprocessorCombo || !stabilizerFinalizeCheck) {
+        return;  // still being built
+    }
+    using StrokeStabilizer::Averaging;
+    using StrokeStabilizer::Preprocessor;
+    const int pa = pointerAveragingCombo->currentData().toInt();
+    const int pp = pointerPreprocessorCombo->currentData().toInt();
+    const int sa = stylusAveragingCombo->currentData().toInt();
+    const int sp = stylusPreprocessorCombo->currentData().toInt();
+    auto anyAveraging = [&](Averaging a) { return pa == int(a) || sa == int(a); };
+    auto anyPreprocessor = [&](Preprocessor p) { return pp == int(p) || sp == int(p); };
+
+    stabilizerBufferSizeSpin->setEnabled(anyAveraging(Averaging::Arithmetic));
+    stabilizerSigmaSpin->setEnabled(anyAveraging(Averaging::VelocityGaussian));
+    stabilizerDeadzoneSpin->setEnabled(anyPreprocessor(Preprocessor::Deadzone));
+    stabilizerCuspCheck->setEnabled(anyPreprocessor(Preprocessor::Deadzone));
+    stabilizerDragSpin->setEnabled(anyPreprocessor(Preprocessor::Inertia));
+    stabilizerMassSpin->setEnabled(anyPreprocessor(Preprocessor::Inertia));
+    stabilizerFinalizeCheck->setEnabled(pa != 0 || pp != 0 || sa != 0 || sp != 0);
+}
+
+void ControlPanelDialog::applySmoothingSettings()
+{
+    if (!pointerAveragingCombo) {
+        return;
+    }
+    PenInputSmoothing s;
+    StrokeStabilizer::Settings tuning;
+    tuning.bufferSize = stabilizerBufferSizeSpin->value();
+    tuning.sigma = stabilizerSigmaSpin->value();
+    tuning.deadzoneRadius = stabilizerDeadzoneSpin->value();
+    tuning.cuspDetection = stabilizerCuspCheck->isChecked();
+    tuning.drag = stabilizerDragSpin->value();
+    tuning.mass = stabilizerMassSpin->value();
+    tuning.finalizeStroke = stabilizerFinalizeCheck->isChecked();
+
+    s.pointer = tuning;
+    s.pointer.averaging =
+        static_cast<StrokeStabilizer::Averaging>(pointerAveragingCombo->currentData().toInt());
+    s.pointer.preprocessor =
+        static_cast<StrokeStabilizer::Preprocessor>(pointerPreprocessorCombo->currentData().toInt());
+    s.stylus = tuning;
+    s.stylus.averaging =
+        static_cast<StrokeStabilizer::Averaging>(stylusAveragingCombo->currentData().toInt());
+    s.stylus.preprocessor =
+        static_cast<StrokeStabilizer::Preprocessor>(stylusPreprocessorCombo->currentData().toInt());
+    s.inferPointerPressure = inferPointerPressureCheck->isChecked();
+
+    PenController::setInputSmoothing(s);
+    PenController::saveInputSmoothing(s);
 }
 
 // ============================================================================

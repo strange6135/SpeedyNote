@@ -1,5 +1,11 @@
 # SpeedyNote
 
+> **Unofficial modified version / 非官方修改版** — adds Xournal++-style pen smoothing and
+> simulated pressure for touchpad and mouse drawing. Not affiliated with the SpeedyNote project.
+> See [MODIFICATIONS.md](./MODIFICATIONS.md) for what changed. The original project is at
+> [alpha-liu-01/SpeedyNote](https://github.com/alpha-liu-01/SpeedyNote).
+> 新增 Xournal++ 风格的触控板/鼠标笔刷平滑与模拟压感，与官方项目无关，改动说明见 MODIFICATIONS.md。
+
 <div align="center">
 
 <img src="https://i.imgur.com/tesbk4U.png" width="200" alt="SpeedyNote Logo">

@@ -16,6 +16,7 @@
 
 // Forward declarations
 class MainWindow;
+struct PenInputSmoothing;
 
 /**
  * @brief Control Panel dialog for application settings.
@@ -89,6 +90,24 @@ private:
     QComboBox *canvasRendererCombo = nullptr;  // null in builds without the GPU canvas
     QComboBox *canvasRateCombo = nullptr;      // the same
     void createToolsTab();
+
+    // === Pen Smoothing tab (Xournal++-style stabilizer) ===
+    QComboBox *pointerAveragingCombo = nullptr;
+    QComboBox *pointerPreprocessorCombo = nullptr;
+    QComboBox *stylusAveragingCombo = nullptr;
+    QComboBox *stylusPreprocessorCombo = nullptr;
+    QCheckBox *inferPointerPressureCheck = nullptr;
+    QSpinBox *stabilizerBufferSizeSpin = nullptr;
+    QDoubleSpinBox *stabilizerSigmaSpin = nullptr;
+    QDoubleSpinBox *stabilizerDeadzoneSpin = nullptr;
+    QCheckBox *stabilizerCuspCheck = nullptr;
+    QDoubleSpinBox *stabilizerDragSpin = nullptr;
+    QDoubleSpinBox *stabilizerMassSpin = nullptr;
+    QCheckBox *stabilizerFinalizeCheck = nullptr;
+    void createSmoothingTab();
+    void updateSmoothingControls();  ///< Enable only the parameters in use
+    void setSmoothingControls(const PenInputSmoothing& smoothing);
+    void applySmoothingSettings();
 
     // === Theme tab ===
     QWidget *themeTab;
