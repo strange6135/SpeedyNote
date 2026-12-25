@@ -18,6 +18,7 @@
 #include "../../core/Page.h"
 #include "../../layers/VectorLayer.h"
 
+#include <QGuiApplication>
 #include <QRegion>
 #include <QSettings>
 #include <QStringList>
@@ -188,9 +189,42 @@ void PenController::addBrushCursor(OverlayList& out) const
     out << Overlay::ellipse(m_brushCursorPos, r, r, line, Qt::NoBrush, true);
 }
 
+PenController::~PenController()
+{
+    showSystemCursor();
+}
+
 void PenController::updateCursor()
 {
-    m_services.setToolCursor(m_cursorHidden ? QCursor(Qt::BlankCursor) : QCursor(Qt::ArrowCursor));
+    // The widget's own cursor stays the arrow. A hovering stylus hides the
+    // system cursor with an application override instead: Qt picks a widget's
+    // cursor from the widget it last saw the *mouse* over, and a pen sends
+    // tablet events, not mouse moves. After the pen crossed the split-view
+    // divider, Qt kept showing the divider's resize cursor over the page
+    // until the mouse moved; an override applies at once, whatever Qt thinks
+    // is underneath.
+    m_services.setToolCursor(QCursor(Qt::ArrowCursor));
+}
+
+void PenController::hideSystemCursor()
+{
+    if (s_cursorOwner == this) {
+        return;
+    }
+    if (s_cursorOwner == nullptr) {
+        QGuiApplication::setOverrideCursor(QCursor(Qt::BlankCursor));
+    }
+    // From one pane straight into the other: the override passes over.
+    s_cursorOwner = this;
+}
+
+void PenController::showSystemCursor()
+{
+    if (s_cursorOwner != this) {
+        return;
+    }
+    s_cursorOwner = nullptr;
+    QGuiApplication::restoreOverrideCursor();
 }
 
 void PenController::stylusHover(QPointF pos, bool eraserEnd)
@@ -205,11 +239,8 @@ void PenController::stylusHover(QPointF pos, bool eraserEnd)
     }
     m_brushCursorPos = pos;
     m_brushCursorShown = true;
-    if (!m_cursorHidden) {
-        // The ring is the cursor now: the system arrow would sit on top of it.
-        m_cursorHidden = true;
-        updateCursor();
-    }
+    // The ring is the cursor now: the system cursor would sit on top of it.
+    hideSystemCursor();
     m_services.requestRepaint(dirty);
 }
 
@@ -229,11 +260,8 @@ void PenController::hideBrushCursor(bool restoreArrow)
         m_brushCursorShown = false;
         m_services.requestRepaint(brushCursorRegion(m_brushCursorPos));
     }
-    if (restoreArrow && m_cursorHidden) {
-        m_cursorHidden = false;
-        if (penToolActive()) {
-            updateCursor();
-        }
+    if (restoreArrow) {
+        showSystemCursor();
     }
 }
 

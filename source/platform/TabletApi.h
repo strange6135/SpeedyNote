@@ -27,4 +27,10 @@ bool setWinTabEnabled(bool enabled);
 bool savedUseWinTab();
 void saveUseWinTab(bool useWinTab);
 
+/// Turn off Windows Ink's pen visual feedback (the ripple on a tap, the ring
+/// while pressing and holding, the barrel-button marks) for every window the
+/// application shows from now on. Those effects are drawn by Windows over the
+/// ink and get in the way of writing. No-op off Windows.
+void disablePenVisualFeedback();
+
 }  // namespace TabletApi

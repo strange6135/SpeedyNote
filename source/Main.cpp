@@ -1419,6 +1419,8 @@ int main(int argc, char* argv[])
         if (TabletApi::canChooseWinTab() && TabletApi::savedUseWinTab()) {
             TabletApi::setWinTabEnabled(true);
         }
+        // No Windows Ink ripples or press-and-hold rings over the ink
+        TabletApi::disablePenVisualFeedback();
     }
 
     // ========== Initialize System Notifications ==========

@@ -58,6 +58,7 @@ struct PenInputSmoothing {
 class PenController final : public ToolController, private StrokeStabilizer::Sink {
 public:
     using ToolController::ToolController;
+    ~PenController() override;
 
     // ----- Input smoothing (Xournal++-style stabilizer, global preference) -----
     using InputSmoothing = PenInputSmoothing;
@@ -147,6 +148,9 @@ private:
     void addBrushCursor(OverlayList& out) const;
     /// Hide the ring; @p restoreArrow also brings back the system arrow.
     void hideBrushCursor(bool restoreArrow);
+    /// Hide / show the system cursor while a stylus is over this viewport.
+    void hideSystemCursor();
+    void showSystemCursor();
     bool penToolActive() const;
 
     // StrokeStabilizer::Sink
@@ -178,7 +182,9 @@ private:
     StrokePressure::PressureSmoother m_pressureSmoother;
     bool m_shapeStylusPressure = false;
     bool m_brushCursorShown = false;  ///< The ring is drawn at m_brushCursorPos
-    bool m_cursorHidden = false;      ///< The system arrow is hidden for the stylus
+    /// The viewport whose stylus hides the system cursor (an application
+    /// override cursor; one at most, so panes never stack overrides).
+    static inline PenController* s_cursorOwner = nullptr;
     QPointF m_brushCursorPos;  ///< This stroke's pressure goes through the stylus response
     StrokeStabilizer::Stabilizer m_stabilizer;
     StrokeStabilizer::PressureInference m_pressureInference;

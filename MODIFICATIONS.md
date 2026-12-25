@@ -112,3 +112,18 @@ Modified / 修改: `source/viewport/tools/PenController.{h,cpp}`, `source/core/D
 
 The full change history is in the git log of this branch.
 完整的改动记录见本分支的 git 提交历史。
+
+## 2026-12-25 — Pen hover fixes / 笔悬停修复
+
+- In split view, a stylus hovering across the divider no longer leaves the divider's resize cursor
+  stuck over the page until the mouse moves. The system cursor is now hidden for the hovering
+  stylus with one application-wide override, so it does not depend on which widget Qt last saw
+  the mouse over.
+  分屏时，笔悬停经过两栏之间的分割线后，页面上不再一直显示分割线的调整光标（以前要动一下鼠标才恢复）。
+- Windows Ink's pen visual feedback (the ripple on a tap, the ring while pressing and holding, the
+  barrel-button marks) is turned off for SpeedyNote's windows, so it no longer flashes under the
+  pen while writing.
+  关闭了 Windows Ink 的笔视觉反馈（点按时的波纹、长按时的圆环、笔侧键标记），写字时不再闪出波纹。
+
+Modified / 修改: `source/viewport/tools/PenController.{h,cpp}`, `source/platform/TabletApi.{h,cpp}`,
+`source/Main.cpp`.
